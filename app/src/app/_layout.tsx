@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { Platform, ScrollView, Text, View } from 'react-native';
 import { Stack, router, type ErrorBoundaryProps } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import * as Notifications from 'expo-notifications';
@@ -13,6 +13,11 @@ import { colors } from '../theme';
 import '../lib/push';
 
 SplashScreen.preventAutoHideAsync();
+
+// Name the signed-out start screen. Without it the router opens the first allowed
+// screen in file order, which is welcome/code, a blank page with no number.
+// When signed in, welcome is guarded off, so the router skips this and opens index.
+export const unstable_settings = { anchor: 'welcome/index' };
 
 /** Shown instead of a blank screen when rendering fails. Plain system text, so it works even if fonts failed. */
 export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
@@ -59,7 +64,9 @@ function Navigator() {
   }, [ready]);
 
   // A tap on a "something lovely happened" push opens the newest unseen match.
-  const response = Notifications.useLastNotificationResponse();
+  // Notifications don't exist on web (used only to test in a browser). Platform never
+  // changes at runtime, so calling the hook conditionally is safe.
+  const response = Platform.OS === 'web' ? null : Notifications.useLastNotificationResponse();
   useEffect(() => {
     if (!signedIn || !response) return;
     if (response.notification.request.content.data?.type !== 'match') return;

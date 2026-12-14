@@ -6,7 +6,7 @@ import type { Wish } from './types';
 
 // The server address can be changed in the app while testing. It is kept on the device.
 const SERVER_KEY = 'qpid.server';
-export const DEFAULT_SERVER = process.env.EXPO_PUBLIC_API_URL ?? 'http://172.20.10.9:8787';
+export const DEFAULT_SERVER = process.env.EXPO_PUBLIC_API_URL ?? 'http://172.20.10.4:8787';
 let BASE = DEFAULT_SERVER;
 
 export async function loadServer(): Promise<string> {

@@ -50,7 +50,7 @@ the letters. There is no chat. People take it from there on WhatsApp, a call and
 - `QPID_AUTH=open` (set in docker-compose.yml): sign in with only a phone number, no OTP.
   The app asks `GET /v1/auth/mode` and uses `POST /v1/auth/open`. **Set it back to `otp` before real users.**
 - Test builds allow plain HTTP (`NSAllowsArbitraryLoads`, Android `usesCleartextTraffic`), and the
-  server address can be edited on the welcome screen (default `http://172.20.10.9:8787`, this PC on the
+  server address can be edited on the welcome screen (default `http://172.20.10.4:8787`, this PC on the
   iPhone hotspot). Remove both before release.
 - iPhone: `.github/workflows/ios.yml` → `qpid-ipa` artifact (unsigned, push entitlement stripped) → AltStore.
   A free Apple ID has no push, so home refreshes when the app returns to the foreground.

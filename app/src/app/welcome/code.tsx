@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Redirect, router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { api, ApiError } from '../../lib/api';
 import { pretty } from '../../lib/phone';
@@ -36,9 +36,16 @@ export default function Verify() {
     }
   };
 
-  // The router may open this screen first when nobody is signed in (it picks screens
-  // in file order). With no number there is nothing to verify, so start at welcome.
-  if (!phone) return <Redirect href="/welcome" />;
+  // Without a number there is nothing to verify. Never render an empty screen here:
+  // show a way back, so the user is never stuck on a blank page.
+  if (!phone) {
+    return (
+      <SafeAreaView style={{ flex: 1, backgroundColor: colors.cream, justifyContent: 'center', padding: 26, gap: 16 }}>
+        <Hand size={36} style={{ textAlign: 'center' }}>let's start with your number</Hand>
+        <PillButton label="okay" onPress={() => router.replace('/welcome')} />
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.cream }}>
