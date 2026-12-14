@@ -3,12 +3,12 @@ import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, TextInput, View 
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import * as Haptics from 'expo-haptics';
-import { api, ApiError } from '../lib/api';
-import { pretty } from '../lib/phone';
-import { registerForPush } from '../lib/push';
-import { useSession } from '../lib/session';
-import { Body, Hand, PillButton } from '../components/ui';
-import { colors, fonts } from '../theme';
+import { api, ApiError } from '../../lib/api';
+import { pretty } from '../../lib/phone';
+import { registerForPush } from '../../lib/push';
+import { useSession } from '../../lib/session';
+import { Body, Hand, PillButton } from '../../components/ui';
+import { colors, fonts } from '../../theme';
 
 export default function Verify() {
   const { phone } = useLocalSearchParams<{ phone: string }>();

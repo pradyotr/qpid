@@ -24,14 +24,19 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     (async () => {
-      await loadServer();
-      const [token, phone] = await Promise.all([SecureStore.getItemAsync(TOKEN), SecureStore.getItemAsync(PHONE)]);
-      if (token && phone) {
-        setToken(token);
-        setSession({ status: 'in', phone });
-      } else {
-        setSession({ status: 'out' });
+      try {
+        await loadServer();
+        const [token, phone] = await Promise.all([SecureStore.getItemAsync(TOKEN), SecureStore.getItemAsync(PHONE)]);
+        if (token && phone) {
+          setToken(token);
+          setSession({ status: 'in', phone });
+          return;
+        }
+      } catch (e) {
+        // A keychain failure must not leave the app stuck on loading: treat it as signed out.
+        console.warn('qpid: could not read the saved session', e);
       }
+      setSession({ status: 'out' });
     })();
   }, []);
 

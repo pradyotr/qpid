@@ -2,12 +2,12 @@ import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
-import { api, ApiError, currentServer, setServer } from '../lib/api';
-import { registerForPush } from '../lib/push';
-import { useSession } from '../lib/session';
-import { deviceCountry, normalize } from '../lib/phone';
-import { Body, Hand, PillButton } from '../components/ui';
-import { colors, fonts, radius } from '../theme';
+import { api, ApiError, currentServer, setServer } from '../../lib/api';
+import { registerForPush } from '../../lib/push';
+import { useSession } from '../../lib/session';
+import { deviceCountry, normalize } from '../../lib/phone';
+import { Body, Hand, PillButton } from '../../components/ui';
+import { colors, fonts, radius } from '../../theme';
 
 const STEPS = [
   ['✉️', 'write a little letter to someone you miss'],
@@ -44,7 +44,7 @@ export default function Welcome() {
         return;
       }
       await api.startOtp(phone);
-      router.push({ pathname: '/verify', params: { phone } });
+      router.push({ pathname: '/welcome/code', params: { phone } });
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'something went wrong');
     } finally {

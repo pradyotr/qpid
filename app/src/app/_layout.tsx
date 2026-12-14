@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
-import { Stack, router } from 'expo-router';
+import { ScrollView, Text, View } from 'react-native';
+import { Stack, router, type ErrorBoundaryProps } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import * as Notifications from 'expo-notifications';
 import { StatusBar } from 'expo-status-bar';
@@ -12,6 +13,28 @@ import { colors } from '../theme';
 import '../lib/push';
 
 SplashScreen.preventAutoHideAsync();
+
+/** Shown instead of a blank screen when rendering fails. Plain system text, so it works even if fonts failed. */
+export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
+  useEffect(() => {
+    SplashScreen.hideAsync();
+  }, []);
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.cream, paddingTop: 70, paddingHorizontal: 20 }}>
+      <Text style={{ fontSize: 22, fontWeight: '700', color: colors.wax, marginBottom: 8 }}>qpid tripped over something</Text>
+      <Text style={{ fontSize: 14, color: colors.ink, marginBottom: 12 }}>
+        Please screenshot this and send it over. Tap the button below to try again.
+      </Text>
+      <ScrollView style={{ flex: 1 }}>
+        <Text selectable style={{ fontSize: 15, fontWeight: '600', color: colors.ink }}>{error.message}</Text>
+        <Text selectable style={{ fontSize: 11, color: colors.inkSoft, marginTop: 10 }}>{String(error.stack ?? '').slice(0, 3000)}</Text>
+      </ScrollView>
+      <Text onPress={retry} style={{ fontSize: 17, fontWeight: '700', color: colors.ink, textAlign: 'center', padding: 20 }}>
+        try again
+      </Text>
+    </View>
+  );
+}
 
 export default function RootLayout() {
   return (
@@ -26,8 +49,9 @@ export default function RootLayout() {
 
 function Navigator() {
   const { session } = useSession();
-  const [fontsLoaded] = useFonts({ Caveat_400Regular, Caveat_700Bold, Nunito_400Regular, Nunito_600SemiBold, Nunito_800ExtraBold });
-  const ready = fontsLoaded && session.status !== 'loading';
+  const [fontsLoaded, fontError] = useFonts({ Caveat_400Regular, Caveat_700Bold, Nunito_400Regular, Nunito_600SemiBold, Nunito_800ExtraBold });
+  // If the fonts fail, start anyway with system fonts rather than staying blank.
+  const ready = (fontsLoaded || !!fontError) && session.status !== 'loading';
   const signedIn = session.status === 'in';
 
   useEffect(() => {
@@ -66,8 +90,8 @@ function Navigator() {
         <Stack.Screen name="settings" />
       </Stack.Protected>
       <Stack.Protected guard={!signedIn}>
-        <Stack.Screen name="welcome" />
-        <Stack.Screen name="verify" />
+        <Stack.Screen name="welcome/index" />
+        <Stack.Screen name="welcome/code" />
       </Stack.Protected>
     </Stack>
   );
