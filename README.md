@@ -1,0 +1,22 @@
+# qpid 💌
+
+*for the people you miss, but can't quite text first.*
+
+Write a little letter to someone you've drifted from. They'll never see it. If
+they ever write one to you too, qpid tells you both, and nothing else.
+
+- `server/`: Go + Postgres matching service. It stores only keyed hashes of phone numbers.
+- `app/`: Expo (iOS + Android). Letters are typed or doodled and stay encrypted on the phone.
+
+## Run locally
+
+```bash
+docker compose up -d --build        # Postgres + API on http://localhost:8787
+cd app && npm install
+npx eas-cli build --profile development --platform android   # once, makes a dev build
+npx expo start --dev-client
+```
+
+OTP codes are printed in the server log: `docker compose logs -f server`.
+
+See `CLAUDE.md` for the design, the privacy model and the decisions made so far.

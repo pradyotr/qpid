@@ -1,0 +1,94 @@
+// A thin client for the qpid server. Phone numbers are sent only when needed:
+// at sign-in, and as the targets of a wish or a block. The server hashes them
+// with a secret key and never stores them.
+import * as SecureStore from 'expo-secure-store';
+import type { Wish } from './types';
+
+// The server address can be changed in the app while testing. It is kept on the device.
+const SERVER_KEY = 'qpid.server';
+export const DEFAULT_SERVER = process.env.EXPO_PUBLIC_API_URL ?? 'http://172.20.10.9:8787';
+let BASE = DEFAULT_SERVER;
+
+export async function loadServer(): Promise<string> {
+  BASE = (await SecureStore.getItemAsync(SERVER_KEY)) ?? DEFAULT_SERVER;
+  return BASE;
+}
+
+export async function setServer(url: string): Promise<void> {
+  BASE = url.trim().replace(/\/+$/, '');
+  await SecureStore.setItemAsync(SERVER_KEY, BASE);
+}
+
+export const currentServer = () => BASE;
+
+export class ApiError extends Error {
+  constructor(public status: number, public code: string, message: string) {
+    super(message);
+  }
+}
+
+let token: string | null = null;
+export function setToken(t: string | null) {
+  token = t;
+}
+
+async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(BASE + path, {
+      method,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiError(0, 'offline', "couldn't reach qpid. check your connection?");
+  }
+  if (res.status === 204) return undefined as T;
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(res.status, data.error ?? 'unknown', data.message ?? 'something went wrong');
+  return data as T;
+}
+
+type ServerWish = { person_ref: string; status: Wish['status']; created_at: string; refreshed_at: string; expires_at: string };
+export const fromServerWish = (w: ServerWish): Wish => ({
+  personRef: w.person_ref,
+  status: w.status,
+  createdAt: w.created_at,
+  refreshedAt: w.refreshed_at,
+  expiresAt: w.expires_at,
+});
+
+export type Me = { user_id: string; match_window_days: number; wish_cap: number; active_wishes: number };
+export type ServerMatch = { id: string; person_ref: string; matched_at: string; seen_at: string | null };
+
+export const api = {
+  authMode: () => call<{ mode: 'otp' | 'open' }>('GET', '/v1/auth/mode'),
+  /** TESTING ONLY: works only when the server runs with QPID_AUTH=open. */
+  openLogin: (phone: string, platform: string) =>
+    call<{ token: string; user_id: string; new_user: boolean }>('POST', '/v1/auth/open', { phone, platform }),
+  startOtp: (phone: string) => call<{ sent: boolean }>('POST', '/v1/auth/otp/start', { phone }),
+  verifyOtp: (phone: string, code: string, platform: string) =>
+    call<{ token: string; user_id: string; new_user: boolean }>('POST', '/v1/auth/otp/verify', { phone, code, platform }),
+  logout: () => call<void>('POST', '/v1/auth/logout'),
+
+  me: () => call<Me>('GET', '/v1/me'),
+  setWindow: (days: number) => call<Me>('PATCH', '/v1/me', { match_window_days: days }),
+  deleteAccount: () => call<void>('DELETE', '/v1/me'),
+
+  makeWish: (personRef: string, phones: string[]) =>
+    call<{ wish: ServerWish; matched: boolean; match_id?: string }>('POST', '/v1/wishes', { person_ref: personRef, phones }),
+  withdrawWish: (personRef: string) => call<void>('DELETE', `/v1/wishes/${personRef}`),
+  listWishes: () => call<{ wishes: ServerWish[] }>('GET', '/v1/wishes'),
+
+  listMatches: () => call<{ matches: ServerMatch[] }>('GET', '/v1/matches'),
+  markSeen: (id: string) => call<void>('POST', `/v1/matches/${id}/seen`),
+
+  block: (phones: string[]) => call<void>('POST', '/v1/blocks', { phones }),
+  unblock: (phones: string[]) => call<void>('POST', '/v1/blocks/remove', { phones }),
+
+  putDevice: (platform: 'ios' | 'android', pushToken: string) =>
+    call<void>('PUT', '/v1/devices', { platform, push_token: pushToken }),
+};

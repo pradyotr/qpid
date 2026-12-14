@@ -1,0 +1,44 @@
+name: iOS
+
+on:
+  push:
+    branches: [main]
+    paths: ["app/**", ".github/workflows/ios.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-ipa:
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci --legacy-peer-deps
+      - name: Xcode version
+        run: xcodebuild -version
+      - name: Build qpid.ipa
+        run: bash scripts/build-ipa.sh
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-log
+          path: app/build/xcodebuild.log
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Upload ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: qpid-ipa
+          path: app/build/qpid.ipa
+          retention-days: 14

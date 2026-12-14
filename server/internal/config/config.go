@@ -1,0 +1,58 @@
+// Package config reads settings from environment variables.
+package config
+
+import (
+	"errors"
+	"os"
+	"strconv"
+)
+
+// Config holds the server settings.
+type Config struct {
+	Addr           string // QPID_ADDR, default :8080
+	DatabaseURL    string // QPID_DATABASE_URL
+	Peppers        string // QPID_PEPPERS, "1:BASE64[,2:BASE64]". Production: load from KMS.
+	PepperCurrent  int    // QPID_PEPPER_CURRENT, default 1
+	Auth           string // QPID_AUTH: "otp" (default) or "open" (TESTING ONLY: phone number, no code)
+	SMS            string // QPID_SMS: "log" (dev) — real providers to come
+	Push           string // QPID_PUSH: "log" or "expo"
+	TrustProxy     bool   // QPID_TRUST_PROXY: read the client IP from X-Forwarded-For
+}
+
+// Load reads the environment.
+func Load() (Config, error) {
+	c := Config{
+		Addr:          env("QPID_ADDR", ":8080"),
+		DatabaseURL:   os.Getenv("QPID_DATABASE_URL"),
+		Peppers:       os.Getenv("QPID_PEPPERS"),
+		PepperCurrent: 1,
+		Auth:          env("QPID_AUTH", "otp"),
+		SMS:           env("QPID_SMS", "log"),
+		Push:          env("QPID_PUSH", "log"),
+		TrustProxy:    os.Getenv("QPID_TRUST_PROXY") == "true",
+	}
+	if v := os.Getenv("QPID_PEPPER_CURRENT"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			return c, errors.New("QPID_PEPPER_CURRENT must be a number")
+		}
+		c.PepperCurrent = n
+	}
+	if c.Auth != "otp" && c.Auth != "open" {
+		return c, errors.New(`QPID_AUTH must be "otp" or "open"`)
+	}
+	if c.DatabaseURL == "" {
+		return c, errors.New("QPID_DATABASE_URL is required")
+	}
+	if c.Peppers == "" {
+		return c, errors.New("QPID_PEPPERS is required")
+	}
+	return c, nil
+}
+
+func env(k, def string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return def
+}

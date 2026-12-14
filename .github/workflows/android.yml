@@ -1,0 +1,43 @@
+name: Android
+
+on:
+  push:
+    branches: [main]
+    paths: ["app/**", ".github/workflows/android.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - run: npm ci --legacy-peer-deps
+      - name: Generate the native project
+        run: npx expo prebuild --platform android --clean
+      # The release build is signed with the template's debug key. That is fine for test installs.
+      - name: Build apk
+        working-directory: app/android
+        run: ./gradlew --no-daemon assembleRelease
+      - name: Upload apk
+        uses: actions/upload-artifact@v4
+        with:
+          name: qpid-apk
+          path: app/android/app/build/outputs/apk/release/app-release.apk
+          retention-days: 14

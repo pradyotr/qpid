@@ -1,0 +1,36 @@
+# Local development: Postgres + the qpid server.
+#   docker compose up --build
+# OTP codes are printed in the server log (QPID_SMS=log).
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: qpid
+      POSTGRES_PASSWORD: qpid
+      POSTGRES_DB: qpid
+    ports: ["5432:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./server/scripts/create-test-db.sql:/docker-entrypoint-initdb.d/create-test-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U qpid"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  server:
+    build: ./server
+    depends_on:
+      db: { condition: service_healthy }
+    ports: ["8787:8080"]
+    environment:
+      QPID_DATABASE_URL: postgres://qpid:qpid@db:5432/qpid?sslmode=disable
+      # DEV ONLY pepper. Production loads it from a KMS and never commits it.
+      QPID_PEPPERS: "1:ZGV2LW9ubHktcGVwcGVyLWRvLW5vdC11c2UtaW4tcHJvZCEhISEhISEhISE="
+      # TESTING ONLY: sign in with just a phone number, no OTP. Remove before real users.
+      QPID_AUTH: open
+      QPID_SMS: log
+      QPID_PUSH: log
+
+volumes:
+  pgdata:

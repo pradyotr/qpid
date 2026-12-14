@@ -1,0 +1,464 @@
+// Package matching holds the core rule of qpid.
+//
+// A wish is "I'd like to talk to this person". It targets the keyed hashes of
+// that person's phone numbers. Two users match when ALL of these hold:
+//   - A has an active wish that targets one of B's verified phone hashes,
+//   - B has an active wish that targets one of A's verified phone hashes,
+//   - both wishes are active at the same moment (each one lasts the owner's
+//     match window, 30 days by default),
+//   - neither user has blocked the other.
+//
+// Only a user action can start a match check (making or refreshing a wish).
+// No scheduled job runs. Expiry is just `expires_at > now()` in the queries.
+package matching
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"regexp"
+	"sort"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/pradyotr/qpid/server/internal/hashing"
+	"github.com/pradyotr/qpid/server/internal/phone"
+	"github.com/pradyotr/qpid/server/internal/ratelimit"
+)
+
+const (
+	// WishCap is how many wishes may be active at once. A low cap makes each wish
+	// meaningful and stops "fishing" (wishing for everyone to see who wishes back).
+	WishCap = 3
+	// MaxPhonesPerWish bounds how many numbers one person can have.
+	MaxPhonesPerWish = 5
+	// Cooldown applies after you withdraw a wish, before you can wish for that person again.
+	Cooldown = 7 * 24 * time.Hour
+	// DailyWishWrites bounds make/refresh calls per user per day.
+	DailyWishWrites = 20
+)
+
+var (
+	ErrCapReached      = errors.New("all your wishes are already out in the world")
+	ErrCooldown        = errors.New("you withdrew a wish for this person recently")
+	ErrAlreadyMatched  = errors.New("you have already matched with this person")
+	ErrSelfWish        = errors.New("you can't wish for yourself")
+	ErrDuplicateTarget = errors.New("another of your wishes already targets this number")
+	ErrRateLimited     = errors.New("too many wishes today, try again tomorrow")
+	ErrNotFound        = errors.New("not found")
+	ErrBadPersonRef    = errors.New("person_ref must be a UUID")
+)
+
+var uuidRe = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+
+// Service runs wishes, matches and blocks.
+type Service struct {
+	DB      *pgxpool.Pool
+	Keys    *hashing.Keyring
+	Limiter *ratelimit.Limiter
+}
+
+// Wish is how the API shows a wish. It holds no names and no numbers.
+type Wish struct {
+	PersonRef   string    `json:"person_ref"`
+	Status      string    `json:"status"` // active | expired | matched | withdrawn
+	CreatedAt   time.Time `json:"created_at"`
+	RefreshedAt time.Time `json:"refreshed_at"`
+	ExpiresAt   time.Time `json:"expires_at"`
+}
+
+// Result is what MakeWish returns.
+type Result struct {
+	Wish    Wish   `json:"wish"`
+	Matched bool   `json:"matched"`
+	MatchID string `json:"match_id,omitempty"`
+}
+
+// MakeWish creates a wish for personRef, or refreshes it if one is active.
+// Refreshing restarts the window and replaces the target numbers.
+// It then checks for a mutual wish and records a match if there is one.
+func (s *Service) MakeWish(ctx context.Context, userID, personRef string, phones []string) (Result, error) {
+	if !uuidRe.MatchString(personRef) {
+		return Result{}, ErrBadPersonRef
+	}
+	phones, err := phone.Clean(phones, MaxPhonesPerWish)
+	if err != nil {
+		return Result{}, err
+	}
+	if s.Limiter != nil {
+		ok, err := s.Limiter.Allow(ctx, "wish:"+userID, DailyWishWrites, 24*time.Hour)
+		if err != nil {
+			return Result{}, err
+		}
+		if !ok {
+			return Result{}, ErrRateLimited
+		}
+	}
+
+	targets := make([][]byte, len(phones))
+	for i, p := range phones {
+		targets[i] = s.Keys.Phone(p)
+	}
+
+	tx, err := s.DB.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil {
+		return Result{}, err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+
+	// 1. Lock my user row: this serializes my own wish writes (cap check).
+	var windowDays int
+	if err := tx.QueryRow(ctx,
+		"SELECT match_window_days FROM users WHERE id = $1 FOR UPDATE", userID,
+	).Scan(&windowDays); err != nil {
+		return Result{}, err
+	}
+
+	mine, err := myHashes(ctx, tx, userID)
+	if err != nil {
+		return Result{}, err
+	}
+	for _, t := range targets {
+		for _, m := range mine {
+			if bytes.Equal(t, m) {
+				return Result{}, ErrSelfWish
+			}
+		}
+	}
+
+	// 2. Lock every hash on both sides, in sorted order. Suppose A (wishing for B)
+	//    and B (wishing for A) commit at the same moment. Both transactions
+	//    need the locks {hA, hB}, so they run one after the other. The second one
+	//    then sees the first one's committed wish, so a match can't be missed.
+	if err := lockHashes(ctx, tx, append(append([][]byte{}, mine...), targets...)); err != nil {
+		return Result{}, err
+	}
+
+	// 3. Mark my old wishes as expired, now, while I hold the lock.
+	if _, err := tx.Exec(ctx, `
+		UPDATE intents SET status = 'expired'
+		WHERE owner_id = $1 AND status = 'active' AND expires_at <= now()`, userID); err != nil {
+		return Result{}, err
+	}
+
+	// 4. Stop if we already matched with whoever owns these numbers.
+	var already bool
+	if err := tx.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM matches m
+			JOIN identities i ON i.id_hash = ANY($2) AND i.revoked_at IS NULL
+			WHERE (m.user_lo = $1 AND m.user_hi = i.user_id)
+			   OR (m.user_hi = $1 AND m.user_lo = i.user_id))`, userID, targets,
+	).Scan(&already); err != nil {
+		return Result{}, err
+	}
+	if already {
+		return Result{}, ErrAlreadyMatched
+	}
+
+	// 5. Refresh the active wish for this person, or create a new one.
+	var intentID string
+	err = tx.QueryRow(ctx, `
+		SELECT id::text FROM intents
+		WHERE owner_id = $1 AND person_ref = $2 AND status = 'active'`, userID, personRef,
+	).Scan(&intentID)
+	switch {
+	case err == nil:
+		if _, err := tx.Exec(ctx, `
+			UPDATE intents SET refreshed_at = now(), expires_at = now() + make_interval(days => $2)
+			WHERE id = $1`, intentID, windowDays); err != nil {
+			return Result{}, err
+		}
+		if _, err := tx.Exec(ctx, "DELETE FROM intent_targets WHERE intent_id = $1", intentID); err != nil {
+			return Result{}, err
+		}
+	case errors.Is(err, pgx.ErrNoRows):
+		intentID, err = s.newIntent(ctx, tx, userID, personRef, targets, windowDays)
+		if err != nil {
+			return Result{}, err
+		}
+	default:
+		return Result{}, err
+	}
+
+	// Another of my active wishes must not already point at these numbers.
+	var dup bool
+	if err := tx.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM intents i JOIN intent_targets t ON t.intent_id = i.id
+			WHERE i.owner_id = $1 AND i.status = 'active' AND i.id <> $2 AND t.id_hash = ANY($3))`,
+		userID, intentID, targets,
+	).Scan(&dup); err != nil {
+		return Result{}, err
+	}
+	if dup {
+		return Result{}, ErrDuplicateTarget
+	}
+
+	for _, t := range targets {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO intent_targets (intent_id, kind, id_hash, key_version)
+			VALUES ($1, 'phone', $2, $3)`, intentID, t, s.Keys.Current()); err != nil {
+			return Result{}, err
+		}
+	}
+
+	// 6. Look for the mutual wish.
+	res := Result{}
+	var otherIntent, otherUser string
+	err = tx.QueryRow(ctx, `
+		SELECT i.id::text, i.owner_id::text
+		FROM intents i
+		JOIN intent_targets t ON t.intent_id = i.id AND t.id_hash = ANY($2)  -- they wish for me
+		JOIN identities idn ON idn.user_id = i.owner_id                     -- and I wish for them
+			AND idn.revoked_at IS NULL AND idn.id_hash = ANY($3)
+		WHERE i.status = 'active' AND i.expires_at > now() AND i.owner_id <> $1
+		  AND NOT EXISTS (
+			SELECT 1 FROM blocks b
+			WHERE (b.owner_id = $1 AND b.id_hash IN (
+					SELECT id_hash FROM identities WHERE user_id = i.owner_id AND revoked_at IS NULL))
+			   OR (b.owner_id = i.owner_id AND b.id_hash = ANY($2)))
+		ORDER BY i.created_at
+		LIMIT 1`, userID, mine, targets,
+	).Scan(&otherIntent, &otherUser)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		// No mutual wish yet. That's fine.
+	case err != nil:
+		return Result{}, err
+	default:
+		matchID, err := recordMatch(ctx, tx, userID, intentID, otherUser, otherIntent)
+		if err != nil {
+			return Result{}, err
+		}
+		res.Matched, res.MatchID = matchID != "", matchID
+	}
+
+	if err := tx.QueryRow(ctx, `
+		SELECT person_ref::text, status, created_at, refreshed_at, expires_at
+		FROM intents WHERE id = $1`, intentID,
+	).Scan(&res.Wish.PersonRef, &res.Wish.Status, &res.Wish.CreatedAt, &res.Wish.RefreshedAt, &res.Wish.ExpiresAt); err != nil {
+		return Result{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Result{}, err
+	}
+	return res, nil
+}
+
+func (s *Service) newIntent(ctx context.Context, tx pgx.Tx, userID, personRef string, targets [][]byte, windowDays int) (string, error) {
+	var cooling bool
+	if err := tx.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM intents i JOIN intent_targets t ON t.intent_id = i.id
+			WHERE i.owner_id = $1 AND i.status = 'withdrawn'
+			  AND i.withdrawn_at > now() - make_interval(secs => $2) AND t.id_hash = ANY($3))`,
+		userID, Cooldown.Seconds(), targets,
+	).Scan(&cooling); err != nil {
+		return "", err
+	}
+	if cooling {
+		return "", ErrCooldown
+	}
+
+	var active int
+	if err := tx.QueryRow(ctx, `
+		SELECT count(*) FROM intents
+		WHERE owner_id = $1 AND status = 'active' AND expires_at > now()`, userID,
+	).Scan(&active); err != nil {
+		return "", err
+	}
+	if active >= WishCap {
+		return "", ErrCapReached
+	}
+
+	var id string
+	err := tx.QueryRow(ctx, `
+		INSERT INTO intents (owner_id, person_ref, expires_at)
+		VALUES ($1, $2, now() + make_interval(days => $3))
+		RETURNING id::text`, userID, personRef, windowDays,
+	).Scan(&id)
+	return id, err
+}
+
+func recordMatch(ctx context.Context, tx pgx.Tx, userA, intentA, userB, intentB string) (string, error) {
+	lo, hi, ilo, ihi := userA, userB, intentA, intentB
+	if hi < lo { // UUID text order matches uuid order for canonical lowercase form
+		lo, hi, ilo, ihi = hi, lo, ihi, ilo
+	}
+	var matchID string
+	err := tx.QueryRow(ctx, `
+		INSERT INTO matches (user_lo, user_hi, intent_lo, intent_hi)
+		VALUES ($1, $2, $3, $4)
+		ON CONFLICT (user_lo, user_hi) DO NOTHING
+		RETURNING id::text`, lo, hi, ilo, ihi,
+	).Scan(&matchID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if _, err := tx.Exec(ctx,
+		"UPDATE intents SET status = 'matched' WHERE id = ANY($1::uuid[])", []string{intentA, intentB}); err != nil {
+		return "", err
+	}
+	// Notification rows are written in the same transaction: no match without a notification.
+	if _, err := tx.Exec(ctx,
+		"INSERT INTO outbox (user_id, kind) VALUES ($1, 'match'), ($2, 'match')", userA, userB); err != nil {
+		return "", err
+	}
+	return matchID, nil
+}
+
+// Withdraw cancels the active wish for personRef. The row is kept as history.
+func (s *Service) Withdraw(ctx context.Context, userID, personRef string) error {
+	if !uuidRe.MatchString(personRef) {
+		return ErrBadPersonRef
+	}
+	tag, err := s.DB.Exec(ctx, `
+		UPDATE intents SET status = 'withdrawn', withdrawn_at = now()
+		WHERE owner_id = $1 AND person_ref = $2 AND status = 'active' AND expires_at > now()`,
+		userID, personRef)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// ListWishes returns my wishes, newest first. Expired ones are included on purpose.
+func (s *Service) ListWishes(ctx context.Context, userID string) ([]Wish, error) {
+	rows, err := s.DB.Query(ctx, `
+		SELECT person_ref::text,
+		       CASE WHEN status = 'active' AND expires_at <= now() THEN 'expired' ELSE status END,
+		       created_at, refreshed_at, expires_at
+		FROM intents WHERE owner_id = $1
+		ORDER BY created_at DESC LIMIT 500`, userID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Wish, error) {
+		var w Wish
+		err := r.Scan(&w.PersonRef, &w.Status, &w.CreatedAt, &w.RefreshedAt, &w.ExpiresAt)
+		return w, err
+	})
+}
+
+// Match is how the API shows a match. PersonRef is MY OWN ref for the other person.
+// The app turns it into the name I saved. The server never knows names.
+type Match struct {
+	ID        string     `json:"id"`
+	PersonRef string     `json:"person_ref"`
+	MatchedAt time.Time  `json:"matched_at"`
+	SeenAt    *time.Time `json:"seen_at"`
+}
+
+// ListMatches returns my matches, newest first.
+func (s *Service) ListMatches(ctx context.Context, userID string) ([]Match, error) {
+	rows, err := s.DB.Query(ctx, `
+		SELECT m.id::text, i.person_ref::text, m.matched_at,
+		       CASE WHEN m.user_lo = $1 THEN m.seen_lo_at ELSE m.seen_hi_at END
+		FROM matches m
+		JOIN intents i ON i.id = CASE WHEN m.user_lo = $1 THEN m.intent_lo ELSE m.intent_hi END
+		WHERE m.user_lo = $1 OR m.user_hi = $1
+		ORDER BY m.matched_at DESC`, userID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Match, error) {
+		var m Match
+		err := r.Scan(&m.ID, &m.PersonRef, &m.MatchedAt, &m.SeenAt)
+		return m, err
+	})
+}
+
+// MarkSeen records that I opened the match.
+func (s *Service) MarkSeen(ctx context.Context, userID, matchID string) error {
+	if !uuidRe.MatchString(matchID) {
+		return ErrNotFound
+	}
+	tag, err := s.DB.Exec(ctx, `
+		UPDATE matches SET
+			seen_lo_at = CASE WHEN user_lo = $1 THEN coalesce(seen_lo_at, now()) ELSE seen_lo_at END,
+			seen_hi_at = CASE WHEN user_hi = $1 THEN coalesce(seen_hi_at, now()) ELSE seen_hi_at END
+		WHERE id = $2 AND (user_lo = $1 OR user_hi = $1)`, userID, matchID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// Block means "never match me with these numbers".
+func (s *Service) Block(ctx context.Context, userID string, phones []string) error {
+	phones, err := phone.Clean(phones, MaxPhonesPerWish)
+	if err != nil {
+		return err
+	}
+	for _, p := range phones {
+		if _, err := s.DB.Exec(ctx, `
+			INSERT INTO blocks (owner_id, kind, id_hash, key_version) VALUES ($1, 'phone', $2, $3)
+			ON CONFLICT DO NOTHING`, userID, s.Keys.Phone(p), s.Keys.Current()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Unblock removes blocks for these numbers.
+func (s *Service) Unblock(ctx context.Context, userID string, phones []string) error {
+	phones, err := phone.Clean(phones, MaxPhonesPerWish)
+	if err != nil {
+		return err
+	}
+	hashes := make([][]byte, len(phones))
+	for i, p := range phones {
+		hashes[i] = s.Keys.Phone(p)
+	}
+	_, err = s.DB.Exec(ctx, "DELETE FROM blocks WHERE owner_id = $1 AND id_hash = ANY($2)", userID, hashes)
+	return err
+}
+
+// ActiveCount is how many wishes are active now.
+func (s *Service) ActiveCount(ctx context.Context, userID string) (int, error) {
+	var n int
+	err := s.DB.QueryRow(ctx, `
+		SELECT count(*) FROM intents
+		WHERE owner_id = $1 AND status = 'active' AND expires_at > now()`, userID).Scan(&n)
+	return n, err
+}
+
+func myHashes(ctx context.Context, tx pgx.Tx, userID string) ([][]byte, error) {
+	rows, err := tx.Query(ctx,
+		"SELECT id_hash FROM identities WHERE user_id = $1 AND revoked_at IS NULL", userID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[[]byte])
+}
+
+func lockHashes(ctx context.Context, tx pgx.Tx, hashes [][]byte) error {
+	keys := make([]int64, 0, len(hashes))
+	seen := map[int64]bool{}
+	for _, h := range hashes {
+		k := hashing.LockKey(h)
+		if !seen[k] {
+			seen[k] = true
+			keys = append(keys, k)
+		}
+	}
+	sort.Slice(keys, func(i, j int) bool { return keys[i] < keys[j] })
+	for _, k := range keys {
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", k); err != nil {
+			return err
+		}
+	}
+	return nil
+}
