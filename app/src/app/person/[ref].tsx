@@ -10,7 +10,7 @@ import { daysLeft, lifeLeft } from '../../lib/wishes';
 import { styleFor } from '../../notes/styles';
 import { Paper } from '../../components/Paper';
 import { StrokesLayer } from '../../components/StrokesLayer';
-import { Moon } from '../../components/Moon';
+import { BeatingHeart } from '../../components/Heart';
 import { Body, Card, Hand, PillButton } from '../../components/ui';
 import { colors, fonts } from '../../theme';
 
@@ -100,12 +100,15 @@ export default function PersonScreen() {
                 </Pressable>
               ) : live ? (
                 <>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                    <Moon life={lifeLeft(wish!)} size={26} />
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                    <BeatingHeart size={30} />
                     <View style={{ flex: 1 }}>
-                      <Hand size={24}>your wish is out in the world</Hand>
-                      <Body soft>{daysLeft(wish!)} days left. each new letter keeps it glowing.</Body>
+                      <Hand size={24}>your wish is in fate's hands</Hand>
+                      <Body soft>{daysLeft(wish!)} {daysLeft(wish!) === 1 ? 'day' : 'days'} left. each new letter gives fate a little longer.</Body>
                     </View>
+                  </View>
+                  <View style={styles.track}>
+                    <View style={[styles.fill, { width: `${Math.max(4, lifeLeft(wish!) * 100)}%` }]} />
                   </View>
                   <Pressable onPress={withdraw}><Body soft style={{ fontSize: 13 }}>take back my wish</Body></Pressable>
                 </>
@@ -124,7 +127,7 @@ export default function PersonScreen() {
             </Card>
           </View>
         }
-        renderItem={({ item }) => <NotePreview note={item} />}
+        renderItem={({ item }) => <NotePreview note={item} onPress={() => router.push(`/note/${item.id}`)} />}
         ListFooterComponent={
           <Pressable onPress={toggleBlock} style={{ alignItems: 'center', marginTop: 20 }}>
             <Body soft style={{ fontSize: 13 }}>
@@ -140,21 +143,27 @@ export default function PersonScreen() {
   );
 }
 
-function NotePreview({ note }: { note: Note }) {
+/** A small preview of one letter. Tap it to read the whole letter, or to edit it. */
+function NotePreview({ note, onPress }: { note: Note; onPress: () => void }) {
   const style = styleFor(note.style);
   const { width: screen } = useWindowDimensions();
   const width = screen - 40;
   const date = new Date(note.createdAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
   return (
-    <Paper style={style} compact containerStyle={{ minHeight: 150 }}>
-      <View style={{ padding: 16, paddingLeft: 30, gap: 4 }}>
-        <Text style={styles.date}>{date}{note.wished ? '  ·  ✨ wished' : ''}</Text>
-        {!!note.body && (
-          <Text style={{ fontFamily: style.font, fontSize: 22, color: style.ink, lineHeight: 26 }}>{note.body}</Text>
-        )}
-      </View>
-      {note.strokes.length > 0 && <StrokesLayer strokes={note.strokes} width={width} style={style} />}
-    </Paper>
+    <Pressable onPress={onPress} style={({ pressed }) => pressed && { transform: [{ scale: 0.985 }] }}>
+      <Paper style={style} compact containerStyle={{ height: 170 }}>
+        <View style={{ padding: 16, paddingLeft: 30, gap: 4 }}>
+          <Text style={styles.date}>{date}{note.wished ? "  ·  ✨ carried your wish" : ''}</Text>
+          {!!note.body && (
+            <Text numberOfLines={4} style={{ fontFamily: style.font, fontSize: 22, color: style.ink, lineHeight: 26 }}>{note.body}</Text>
+          )}
+        </View>
+        {note.strokes.length > 0 && <StrokesLayer strokes={note.strokes} width={width} style={style} />}
+        <View style={styles.readTag} pointerEvents="none">
+          <Text style={styles.readText}>read ›</Text>
+        </View>
+      </Paper>
+    </Pressable>
   );
 }
 
@@ -162,4 +171,8 @@ const styles = StyleSheet.create({
   to: { fontFamily: fonts.hand, fontSize: 20, color: colors.inkSoft, marginBottom: -8 },
   date: { fontFamily: fonts.ui, fontSize: 12, color: colors.inkSoft },
   fab: { position: 'absolute', bottom: 34, left: 0, right: 0, alignItems: 'center' },
+  track: { height: 6, borderRadius: 3, backgroundColor: colors.blush, overflow: 'hidden' },
+  fill: { height: 6, borderRadius: 3, backgroundColor: colors.wax },
+  readTag: { position: 'absolute', right: 12, bottom: 10, backgroundColor: colors.paper, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
+  readText: { fontFamily: fonts.uiBold, fontSize: 12, color: colors.wax },
 });

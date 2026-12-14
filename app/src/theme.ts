@@ -9,7 +9,6 @@ export const colors = {
   rose: '#E58A9A', // accent
   wax: '#C8414B', // seals and hearts
   sage: '#B9CDB2', // calm "in your diary" state
-  moon: '#F2D27A',
   shadow: 'rgba(58, 46, 42, 0.08)',
 };
 

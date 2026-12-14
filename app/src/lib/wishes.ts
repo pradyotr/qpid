@@ -10,7 +10,7 @@ export type WishOutcome =
   | { kind: 'diary'; reason: 'cap' | 'cooldown' | 'already_matched' | 'offline' | 'other'; message: string };
 
 const MESSAGES: Record<string, string> = {
-  wish_cap_reached: 'all 3 of your wishes are already out in the world, so this one went to your diary 🤍',
+  wish_cap_reached: "all 3 of your wishes are already in fate's hands, so this one went to your diary 🤍",
   cooldown: "you took back a wish for them recently. this one's kept in your diary for now.",
   already_matched: "you two already found each other 💞 this one's just for your diary.",
   offline: "couldn't reach qpid, so this letter is safe in your diary. try sending the wish again later.",
@@ -64,7 +64,7 @@ export function daysLeft(w: Wish): number {
   return Math.max(0, Math.ceil((new Date(w.expiresAt).getTime() - Date.now()) / 86_400_000));
 }
 
-/** Fraction of the wish window left, from 0 to 1. The moon wanes as it falls. */
+/** Fraction of the wish window left, from 0 to 1. */
 export function lifeLeft(w: Wish): number {
   const start = new Date(w.refreshedAt).getTime();
   const end = new Date(w.expiresAt).getTime();

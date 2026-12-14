@@ -74,7 +74,7 @@ export default function Settings() {
         <Hand size={40}>little settings</Hand>
 
         <Card style={{ gap: 12 }}>
-          <Text style={styles.label}>how long a wish stays out in the world</Text>
+          <Text style={styles.label}>how long a wish stays in fate's hands</Text>
           <View style={styles.chips}>
             {WINDOWS.map((d) => (
               <Pressable key={d} onPress={() => pickWindow(d)} style={[styles.chip, days === d && styles.chipOn]}>

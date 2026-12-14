@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as Haptics from 'expo-haptics';
@@ -9,10 +9,10 @@ import type { Person, Stroke, Wish } from '../../lib/types';
 import { isLive } from '../../lib/types';
 import { activeWishCount, sendWish } from '../../lib/wishes';
 import { DEFAULT_STYLE, INKS, styleFor } from '../../notes/styles';
-import { Paper } from '../../components/Paper';
-import { DoodleLayer } from '../../components/DoodleLayer';
+import { InkRow, LetterSheet, ModeToggle } from '../../components/LetterSheet';
+import { HeartIcon } from '../../components/Heart';
 import { Body, Hand, PillButton } from '../../components/ui';
-import { colors, fonts, radius } from '../../theme';
+import { colors, fonts } from '../../theme';
 
 const WISH_CAP = 3;
 
@@ -29,7 +29,6 @@ export default function Write() {
   const [body, setBody] = useState('');
   const [strokes, setStrokes] = useState<Stroke[]>([]);
   const [ink, setInk] = useState(INKS[0]);
-  const [width, setWidth] = useState(0);
 
   const [sendWishToo, setSendWishToo] = useState(true);
   const [phase, setPhase] = useState<'writing' | 'sealing' | 'done'>('writing');
@@ -75,7 +74,7 @@ export default function Write() {
     }
     if (outcome.kind === 'wished') {
       await db.markNoteWished(note.id);
-      finish(isLive(wish) ? 'sealed. your wish glows a little longer ✨' : 'sealed & sent into the world ✨');
+      finish(isLive(wish) ? 'sealed. fate gets a little more time ✨' : "sealed & left in fate's hands ✨");
       return;
     }
     finish(outcome.message);
@@ -94,9 +93,9 @@ export default function Write() {
     : person.blocked
       ? "you chose to never match with them. this one's for your diary."
       : capFull
-        ? 'all 3 wishes are out in the world. this one goes to your diary.'
+        ? "all 3 wishes are in fate's hands. this one goes to your diary."
         : isLive(wish)
-          ? 'your wish is alive. this keeps it glowing a while longer.'
+          ? 'your wish is alive. this gives fate a little longer.'
           : "if they're thinking of you too, you'll both find out.";
 
   return (
@@ -106,42 +105,24 @@ export default function Write() {
           <Pressable onPress={() => router.back()} hitSlop={12} disabled={phase !== 'writing'}>
             <Body soft>cancel</Body>
           </Pressable>
-          <View style={styles.modes}>
-            {(['type', 'draw'] as const).map((m) => (
-              <Pressable key={m} onPress={() => setMode(m)} style={[styles.mode, mode === m && styles.modeOn]}>
-                <Text style={[styles.modeText, mode === m && { color: colors.ink }]}>{m === 'type' ? '⌨︎ write' : '✎ doodle'}</Text>
-              </Pressable>
-            ))}
-          </View>
+          <ModeToggle mode={mode} onChange={setMode} />
         </View>
 
         <View style={{ flex: 1, paddingHorizontal: 16 }}>
-          <Paper style={style} containerStyle={{ flex: 1 }}>
-            <View style={{ flex: 1 }} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
-              <Text style={[styles.to, { fontFamily: style.font }]}>dear {person.name.split(' ')[0]},</Text>
-              <TextInput
-                value={body}
-                onChangeText={setBody}
-                multiline
-                editable={mode === 'type' && phase === 'writing'}
-                placeholder="say the thing you never got to say…"
-                placeholderTextColor="#C9BCB0"
-                style={[styles.body, { fontFamily: style.font, fontSize: style.fontSize, lineHeight: style.ruleGap, color: style.ink }]}
-                textAlignVertical="top"
-              />
-              <DoodleLayer
-                strokes={strokes}
-                onAddStroke={(s) => setStrokes((prev) => [...prev, s])}
-                width={width}
-                style={style}
-                color={ink}
-                enabled={mode === 'draw' && phase === 'writing'}
-              />
-            </View>
+          <LetterSheet
+            style={style}
+            toName={person.name}
+            body={body}
+            onChangeBody={setBody}
+            strokes={strokes}
+            onAddStroke={(s) => setStrokes((prev) => [...prev, s])}
+            mode={phase === 'writing' ? mode : 'read'}
+            ink={ink}
+          >
             <Animated.View style={[styles.seal, sealStyle]} pointerEvents="none">
-              <Text style={styles.sealText}>q</Text>
+              <HeartIcon size={34} color="#FFE5E1" />
             </Animated.View>
-          </Paper>
+          </LetterSheet>
         </View>
 
         {phase === 'done' ? (
@@ -151,18 +132,11 @@ export default function Write() {
         ) : (
           <View style={styles.bottom}>
             {mode === 'draw' && (
-              <View style={styles.inkRow}>
-                {INKS.map((c) => (
-                  <Pressable key={c} onPress={() => setInk(c)} style={[styles.inkDot, { backgroundColor: c }, ink === c && styles.inkOn]} />
-                ))}
-                <Pressable onPress={() => setStrokes((s) => s.slice(0, -1))} disabled={!strokes.length} hitSlop={8}>
-                  <Body soft style={{ opacity: strokes.length ? 1 : 0.4 }}>↶ undo</Body>
-                </Pressable>
-              </View>
+              <InkRow ink={ink} onInk={setInk} canUndo={strokes.length > 0} onUndo={() => setStrokes((s) => s.slice(0, -1))} />
             )}
             <View style={styles.wishRow}>
               <View style={{ flex: 1 }}>
-                <Text style={styles.wishTitle}>{isLive(wish) ? 'keep my wish alive ✨' : 'send a wish too ✨'}</Text>
+                <Text style={styles.wishTitle}>{isLive(wish) ? 'keep my wish alive ✨' : 'leave a wish to fate ✨'}</Text>
                 <Body soft style={{ fontSize: 12.5, lineHeight: 17 }}>{wishHint}</Body>
               </View>
               <Switch
@@ -183,12 +157,6 @@ export default function Write() {
 
 const styles = StyleSheet.create({
   top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 22, paddingVertical: 10 },
-  modes: { flexDirection: 'row', backgroundColor: colors.paper, borderRadius: radius.pill, padding: 3, borderWidth: 1, borderColor: colors.line },
-  mode: { paddingHorizontal: 14, paddingVertical: 7, borderRadius: radius.pill },
-  modeOn: { backgroundColor: colors.blush },
-  modeText: { fontFamily: fonts.uiSemi, fontSize: 13.5, color: colors.inkSoft },
-  to: { fontSize: 30, color: colors.ink, paddingLeft: 44, paddingTop: 14 },
-  body: { flex: 1, paddingLeft: 44, paddingRight: 18, paddingTop: 4 },
   seal: {
     position: 'absolute',
     right: 22,
@@ -202,11 +170,7 @@ const styles = StyleSheet.create({
     borderWidth: 3,
     borderColor: 'rgba(255,255,255,0.22)',
   },
-  sealText: { fontFamily: fonts.handBold, fontSize: 38, color: '#FFE9E4', marginTop: -4 },
   bottom: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 14, gap: 12 },
-  inkRow: { flexDirection: 'row', alignItems: 'center', gap: 12, justifyContent: 'center' },
-  inkDot: { width: 24, height: 24, borderRadius: 12 },
-  inkOn: { borderWidth: 3, borderColor: colors.paper, transform: [{ scale: 1.2 }] },
   wishRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 4 },
   wishTitle: { fontFamily: fonts.uiBold, fontSize: 15, color: colors.ink },
 });

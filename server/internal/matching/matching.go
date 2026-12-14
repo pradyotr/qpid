@@ -41,7 +41,7 @@ const (
 )
 
 var (
-	ErrCapReached      = errors.New("all your wishes are already out in the world")
+	ErrCapReached      = errors.New("all your wishes are already in fate's hands")
 	ErrCooldown        = errors.New("you withdrew a wish for this person recently")
 	ErrAlreadyMatched  = errors.New("you have already matched with this person")
 	ErrSelfWish        = errors.New("you can't wish for yourself")

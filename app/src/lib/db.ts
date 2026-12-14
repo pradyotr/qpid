@@ -176,6 +176,18 @@ export async function saveNote(n: Omit<Note, 'id' | 'createdAt' | 'wished'>): Pr
   return note;
 }
 
+export async function getNote(id: string): Promise<Note | null> {
+  const db = await getDb();
+  const r = await db.getFirstAsync<NoteRow>('SELECT * FROM notes WHERE id = ?', id);
+  return r ? toNote(r) : null;
+}
+
+/** Edits a letter's words and doodles. It never touches the wish. */
+export async function updateNote(id: string, body: string, strokes: Stroke[]) {
+  const db = await getDb();
+  await db.runAsync('UPDATE notes SET body = ?, strokes = ? WHERE id = ?', body, JSON.stringify(strokes), id);
+}
+
 export async function markNoteWished(id: string) {
   const db = await getDb();
   await db.runAsync('UPDATE notes SET wished = 1 WHERE id = ?', id);

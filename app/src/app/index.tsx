@@ -77,7 +77,7 @@ export default function Home() {
         <Body soft style={{ fontSize: 13 }}>
           {activeCount === 0
             ? 'no wishes out yet'
-            : `${activeCount} of ${WISH_CAP} wishes out in the world`}
+            : `${activeCount} of ${WISH_CAP} wishes in fate's hands`}
         </Body>
       </View>
 

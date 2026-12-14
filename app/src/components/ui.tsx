@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View, type TextStyle, type ViewStyle } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { colors, fonts, radius, shadow } from '../theme';
+import { HeartIcon } from './Heart';
 
 export function PillButton({ label, onPress, kind = 'primary', disabled, style }: {
   label: string;
@@ -32,7 +33,13 @@ export function PillButton({ label, onPress, kind = 'primary', disabled, style }
 }
 
 export function Hand({ children, size = 30, style }: { children: ReactNode; size?: number; style?: TextStyle }) {
-  return <Text style={[{ fontFamily: fonts.handBold, fontSize: size, color: colors.ink }, style]}>{children}</Text>;
+  // Caveat leans right, so its last letter overhangs the text box and gets clipped.
+  // A little right padding, scaled with the size, gives the overhang room.
+  return (
+    <Text style={[{ fontFamily: fonts.handBold, fontSize: size, color: colors.ink, paddingRight: Math.ceil(size * 0.14) }, style]}>
+      {children}
+    </Text>
+  );
 }
 
 export function Body({ children, style, soft }: { children: ReactNode; style?: TextStyle; soft?: boolean }) {
@@ -43,12 +50,12 @@ export function Card({ children, style }: { children: ReactNode; style?: ViewSty
   return <View style={[styles.card, style]}>{children}</View>;
 }
 
-/** Three little hearts: how many wishes are out in the world. */
+/** Three little hearts: how many wishes are in fate's hands. */
 export function WishHearts({ used, cap }: { used: number; cap: number }) {
   return (
     <View style={{ flexDirection: 'row', gap: 4 }}>
       {Array.from({ length: cap }, (_, i) => (
-        <Text key={i} style={{ fontSize: 15, color: i < used ? colors.wax : colors.line }}>♥</Text>
+        <HeartIcon key={i} size={17} color={i < used ? colors.wax : colors.line} />
       ))}
     </View>
   );

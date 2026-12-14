@@ -93,6 +93,7 @@ function Navigator() {
         <Stack.Screen name="pick" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
         <Stack.Screen name="person/[ref]" />
         <Stack.Screen name="write/[ref]" options={{ gestureEnabled: false }} />
+        <Stack.Screen name="note/[id]" />
         <Stack.Screen name="match/[id]" options={{ animation: 'fade', gestureEnabled: false }} />
         <Stack.Screen name="settings" />
       </Stack.Protected>
