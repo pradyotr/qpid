@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router, useLocalSearchParams } from 'expo-router';
+import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { api, ApiError } from '../lib/api';
 import { pretty } from '../lib/phone';
@@ -36,6 +36,10 @@ export default function Verify() {
     }
   };
 
+  // The router may open this screen first when nobody is signed in (it picks screens
+  // in file order). With no number there is nothing to verify, so start at welcome.
+  if (!phone) return <Redirect href="/welcome" />;
+
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.cream }}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.wrap}>
@@ -64,7 +68,7 @@ export default function Verify() {
 
         <View style={{ gap: 6 }}>
           <PillButton label={busy ? 'checking…' : "that's me"} onPress={() => verify()} disabled={busy || code.length !== 6} />
-          <Pressable onPress={() => router.back()} style={{ padding: 12, alignItems: 'center' }}>
+          <Pressable onPress={() => router.replace('/welcome')} style={{ padding: 12, alignItems: 'center' }}>
             <Body soft>use a different number</Body>
           </Pressable>
         </View>

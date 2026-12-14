@@ -34,7 +34,8 @@ jobs:
       # The release build is signed with the template's debug key. That is fine for test installs.
       - name: Build apk
         working-directory: app/android
-        run: ./gradlew --no-daemon assembleRelease
+        # Real phones are arm64. Building one architecture instead of four cuts the time and the APK size.
+        run: ./gradlew --no-daemon assembleRelease -PreactNativeArchitectures=arm64-v8a
       - name: Upload apk
         uses: actions/upload-artifact@v4
         with:
