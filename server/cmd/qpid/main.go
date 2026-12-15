@@ -17,6 +17,7 @@ import (
 	"github.com/pradyotr/qpid/server/internal/db"
 	"github.com/pradyotr/qpid/server/internal/hashing"
 	"github.com/pradyotr/qpid/server/internal/matching"
+	"github.com/pradyotr/qpid/server/internal/notebook"
 	"github.com/pradyotr/qpid/server/internal/push"
 	"github.com/pradyotr/qpid/server/internal/ratelimit"
 )
@@ -77,12 +78,14 @@ func run() error {
 			DB:         pool,
 			Auth:       &auth.Service{DB: pool, Keys: keys, SMS: sms, Limiter: limiter},
 			Matching:   &matching.Service{DB: pool, Keys: keys, Limiter: limiter},
+			Notebooks:  &notebook.Service{DB: pool, Limiter: limiter},
 			TrustProxy: cfg.TrustProxy,
 			OpenAuth:   cfg.Auth == "open",
 		}).Routes(),
 		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       10 * time.Second,
-		WriteTimeout:      15 * time.Second,
+		// Long enough for a page with photos on a slow phone connection.
+		ReadTimeout:  60 * time.Second,
+		WriteTimeout: 90 * time.Second,
 	}
 
 	errc := make(chan error, 1)

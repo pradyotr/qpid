@@ -45,4 +45,7 @@ export function styleFor(id: string): NoteStyle {
 }
 
 /** Ink colors for doodling. Soft, never neon. */
-export const INKS = [colors.ink, colors.wax, '#4A6FA5', '#5E8C61', '#B07A3B'];
+export const INKS = [
+  colors.ink, '#8A7A72', colors.wax, '#E58A9A', '#E8825A', '#E9B44C', '#B07A3B',
+  '#5E8C61', '#8FBF9F', '#3F8F95', '#7FB7D6', '#4A6FA5', '#7A6BB0', '#B58AC6', '#FFFFFF',
+];

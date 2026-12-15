@@ -9,6 +9,7 @@ import { useFonts, Caveat_400Regular, Caveat_700Bold } from '@expo-google-fonts/
 import { Nunito_400Regular, Nunito_600SemiBold, Nunito_800ExtraBold } from '@expo-google-fonts/nunito';
 import { SessionProvider, useSession } from '../lib/session';
 import { syncFromServer } from '../lib/wishes';
+import { PhotoCutterProvider } from '../components/PhotoCutter';
 import { colors } from '../theme';
 import '../lib/push';
 
@@ -46,7 +47,9 @@ export default function RootLayout() {
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: colors.cream }}>
       <SessionProvider>
         <StatusBar style="dark" />
-        <Navigator />
+        <PhotoCutterProvider>
+          <Navigator />
+        </PhotoCutterProvider>
       </SessionProvider>
     </GestureHandlerRootView>
   );
@@ -69,7 +72,13 @@ function Navigator() {
   const response = Platform.OS === 'web' ? null : Notifications.useLastNotificationResponse();
   useEffect(() => {
     if (!signedIn || !response) return;
-    if (response.notification.request.content.data?.type !== 'match') return;
+    const type = response.notification.request.content.data?.type;
+    if (type === 'bottle') {
+      Notifications.clearLastNotificationResponse();
+      router.push('/shore');
+      return;
+    }
+    if (type !== 'match') return; // a new notebook page shows on home
     Notifications.clearLastNotificationResponse();
     syncFromServer()
       .then((unseen) => {
@@ -95,6 +104,9 @@ function Navigator() {
         <Stack.Screen name="write/[ref]" options={{ gestureEnabled: false }} />
         <Stack.Screen name="note/[id]" />
         <Stack.Screen name="match/[id]" options={{ animation: 'fade', gestureEnabled: false }} />
+        <Stack.Screen name="shore" />
+        <Stack.Screen name="bottle/new" options={{ gestureEnabled: false }} />
+        <Stack.Screen name="notebook/[id]" options={{ gestureEnabled: false }} />
         <Stack.Screen name="settings" />
       </Stack.Protected>
       <Stack.Protected guard={!signedIn}>

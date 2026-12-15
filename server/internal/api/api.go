@@ -15,6 +15,7 @@ import (
 
 	"github.com/pradyotr/qpid/server/internal/auth"
 	"github.com/pradyotr/qpid/server/internal/matching"
+	"github.com/pradyotr/qpid/server/internal/notebook"
 	"github.com/pradyotr/qpid/server/internal/phone"
 )
 
@@ -23,6 +24,7 @@ type Server struct {
 	DB         *pgxpool.Pool
 	Auth       *auth.Service
 	Matching   *matching.Service
+	Notebooks  *notebook.Service
 	TrustProxy bool
 	// OpenAuth enables POST /v1/auth/open: sign in with only a phone number.
 	// TESTING ONLY. It must never be on in production.
@@ -67,6 +69,8 @@ func (s *Server) Routes() http.Handler {
 	mux.Handle("POST /v1/blocks/remove", s.authed(s.unblock))
 
 	mux.Handle("PUT /v1/devices", s.authed(s.putDevice))
+
+	s.notebookRoutes(mux)
 
 	return logRequests(limitBody(mux))
 }
@@ -354,6 +358,14 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 		matching.ErrRateLimited:     {http.StatusTooManyRequests, "rate_limited"},
 		matching.ErrNotFound:        {http.StatusNotFound, "not_found"},
 		matching.ErrBadPersonRef:    {http.StatusBadRequest, "bad_person_ref"},
+		notebook.ErrNotFound:        {http.StatusNotFound, "not_found"},
+		notebook.ErrEmptySea:        {http.StatusConflict, "empty_sea"},
+		notebook.ErrNotYourTurn:     {http.StatusConflict, "not_your_turn"},
+		notebook.ErrEnded:           {http.StatusConflict, "ended"},
+		notebook.ErrNotReady:        {http.StatusConflict, "not_ready"},
+		notebook.ErrKeyChanged:      {http.StatusConflict, "key_changed"},
+		notebook.ErrBadEntry:        {http.StatusBadRequest, "bad_entry"},
+		notebook.ErrTooMany:         {http.StatusTooManyRequests, "rate_limited"},
 	}
 	for e, v := range table {
 		if errors.Is(err, e) {
@@ -387,7 +399,12 @@ func writeErr(w http.ResponseWriter, status int, code, msg string) {
 
 func limitBody(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
+		limit := int64(16 << 10)
+		// Notebook pages can hold photos. base64 makes them 4/3 larger.
+		if strings.HasSuffix(r.URL.Path, "/entries") {
+			limit = notebook.MaxBox*4/3 + 4<<10
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		next.ServeHTTP(w, r)
 	})
 }

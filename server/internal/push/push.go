@@ -94,6 +94,18 @@ func MessageFor(kind string) Message {
 			Body:  "something lovely just happened. open me?",
 			Data:  map[string]string{"type": "match"},
 		}
+	case "bottle":
+		return Message{
+			Title: "qpid 🌊",
+			Body:  "something washed up on your shore",
+			Data:  map[string]string{"type": "bottle"},
+		}
+	case "notebook":
+		return Message{
+			Title: "qpid 📖",
+			Body:  "there's a new page waiting for you",
+			Data:  map[string]string{"type": "notebook"},
+		}
 	default:
 		return Message{Title: "qpid", Body: "you have something new", Data: map[string]string{"type": kind}}
 	}

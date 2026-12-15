@@ -6,11 +6,12 @@ import { colors, fonts, radius, shadow } from '../theme';
 import { EnvelopeArt, type EnvelopeState } from './EnvelopeArt';
 
 /** One person on your mind: a little envelope and who it's for. */
-export function Envelope({ person, wish, count, matched, onPress }: {
+export function Envelope({ person, wish, count, matched, newPages, onPress }: {
   person: Person;
   wish: Wish | null;
   count: number;
   matched: boolean;
+  newPages?: boolean;
   onPress: () => void;
 }) {
   const live = isLive(wish);
@@ -18,7 +19,7 @@ export function Envelope({ person, wish, count, matched, onPress }: {
   const days = live ? daysLeft(wish!) : 0;
 
   const status = {
-    matched: 'you found each other',
+    matched: newPages ? 'they wrote in your notebook 💌' : 'you found each other',
     alive: `in fate's hands · ${days} ${days === 1 ? 'day' : 'days'} left`,
     expired: 'the wish drifted away quietly',
     diary: 'kept in your diary',
@@ -34,7 +35,7 @@ export function Envelope({ person, wish, count, matched, onPress }: {
           {status}
         </Text>
         <Text style={styles.meta}>
-          {count} {count === 1 ? 'letter' : 'letters'}
+          {count === 0 ? 'no letters yet' : `${count} ${count === 1 ? 'letter' : 'letters'}`}
         </Text>
       </View>
     </Pressable>

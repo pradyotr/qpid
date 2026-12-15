@@ -11,7 +11,7 @@ import { colors, fonts, radius } from '../../theme';
 
 const STEPS = [
   ['✉️', 'write a little letter to someone you miss'],
-  ['🤫', 'they never see it. not a single word.'],
+  ['🤫', 'they never see it, unless you choose to share it one day.'],
   ['💞', "if they ever write one to you too, we'll tell you both"],
 ];
 
@@ -98,7 +98,7 @@ export default function Welcome() {
             />
           ) : (
             <Pressable onPress={() => setShowServer(true)} hitSlop={10}>
-              <Body soft style={{ textAlign: 'center', fontSize: 11.5 }}>test server: {server}</Body>
+              <Body soft style={{ textAlign: 'center', fontSize: 11.5 }}>server: {server.replace(/^(https?:\/\/[^/]+).*$/, '$1')}</Body>
             </Pressable>
           )}
         </View>

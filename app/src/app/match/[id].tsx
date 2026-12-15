@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Linking, StyleSheet, Text, View } from 'react-native';
+import { Alert, Linking, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as Haptics from 'expo-haptics';
@@ -12,13 +12,14 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
-import { api } from '../../lib/api';
+import { api, ApiError } from '../../lib/api';
+import { matchNotebookId } from '../../lib/notebooks';
 import * as db from '../../lib/db';
 import type { Person } from '../../lib/types';
 import { Body, Hand, PillButton } from '../../components/ui';
 import { colors, fonts, radius, shadow } from '../../theme';
 
-/** The moment: two envelopes drift together, a heart blooms. Nothing either of you wrote is shown. */
+/** The moment: two envelopes drift together, a heart blooms. What you wrote stays yours, unless you share it. */
 export default function MatchScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const [person, setPerson] = useState<Person | null>(null);
@@ -51,6 +52,14 @@ export default function MatchScreen() {
   const heartStyle = useAnimatedStyle(() => ({ transform: [{ scale: heart.value }], opacity: heart.value > 0 ? 1 : 0 }));
   const textStyle = useAnimatedStyle(() => ({ opacity: text.value, transform: [{ translateY: (1 - text.value) * 12 }] }));
 
+  const openNotebook = async () => {
+    try {
+      router.replace(`/notebook/${await matchNotebookId(id)}`);
+    } catch (e) {
+      Alert.alert('hmm', e instanceof ApiError ? e.message : 'something went wrong');
+    }
+  };
+
   const first = person?.name.split(' ')[0] ?? 'them';
   const digits = person?.phones[0]?.replace('+', '') ?? '';
 
@@ -65,14 +74,15 @@ export default function MatchScreen() {
       <Animated.View style={[{ alignItems: 'center', gap: 10, paddingHorizontal: 30 }, textStyle]}>
         <Hand size={40} style={{ textAlign: 'center' }}>you & {first} are thinking of each other</Hand>
         <Body soft style={{ textAlign: 'center' }}>
-          neither of you will ever see what the other wrote. just this little coincidence. maybe it's a sign? 🌙
+          your letters are still only yours. but now you have a notebook together, if you'd like to write in it. maybe it's a sign? 🌙
         </Body>
       </Animated.View>
 
       <Animated.View style={[{ gap: 10, padding: 22 }, textStyle]}>
+        <PillButton label="📖  open your notebook" onPress={openNotebook} />
         {!!digits && (
           <>
-            <PillButton label="say hi on WhatsApp" onPress={() => Linking.openURL(`https://wa.me/${digits}`)} />
+            <PillButton kind="soft" label="say hi on WhatsApp" onPress={() => Linking.openURL(`https://wa.me/${digits}`)} />
             <View style={{ flexDirection: 'row', gap: 10 }}>
               <PillButton kind="soft" label="message" style={{ flex: 1 }} onPress={() => Linking.openURL(`sms:${person!.phones[0]}`)} />
               <PillButton kind="soft" label="call" style={{ flex: 1 }} onPress={() => Linking.openURL(`tel:${person!.phones[0]}`)} />

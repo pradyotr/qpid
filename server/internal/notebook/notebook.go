@@ -1,0 +1,381 @@
+// Package notebook holds the notebooks that two people write in together:
+//   - bottle: a letter thrown into the sea. The server picks a random reader.
+//     The two take turns, and neither one ever learns who the other is.
+//   - match: the notebook that two matched people share. Both can add pages at any time.
+//
+// Pages are encrypted on the phones (NaCl box). The server stores and passes on
+// boxes that it can't open. The API never returns a user id.
+package notebook
+
+import (
+	"context"
+	"errors"
+	"regexp"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/pradyotr/qpid/server/internal/ratelimit"
+)
+
+const (
+	KindBottle = "bottle"
+	KindMatch  = "match"
+
+	// MaxBox bounds one encrypted entry. Photos are shrunk on the phone to fit.
+	MaxBox = 3 << 20
+	// DailyThrows bounds new bottles per user per day.
+	DailyThrows = 10
+	// DailyEntries bounds how many entries one user adds per day, over all notebooks.
+	DailyEntries = 100
+
+	entriesPerPage = 3
+)
+
+var (
+	ErrNotFound    = errors.New("that notebook isn't here")
+	ErrEmptySea    = errors.New("nobody else is by the sea yet")
+	ErrNotYourTurn = errors.New("the bottle is still with them")
+	ErrEnded       = errors.New("this notebook is closed")
+	ErrNotReady    = errors.New("they need to open the newest qpid first")
+	ErrKeyChanged  = errors.New("encryption keys changed, please try again")
+	ErrBadEntry    = errors.New("that page can't be sent")
+	ErrTooMany     = errors.New("that's a lot for one day, try again tomorrow")
+)
+
+var uuidRe = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+
+// Service runs notebooks.
+type Service struct {
+	DB      *pgxpool.Pool
+	Limiter *ratelimit.Limiter
+}
+
+// Notebook is how the API shows a notebook to one of its two writers.
+type Notebook struct {
+	ID         string    `json:"id"`
+	Kind       string    `json:"kind"`
+	MatchID    *string   `json:"match_id"`
+	EntryCount int       `json:"entry_count"`
+	ReadSeq    int       `json:"read_seq"`
+	LastMine   bool      `json:"last_mine"`
+	Ended      bool      `json:"ended"`
+	PeerKey    []byte    `json:"peer_key"` // base64 in JSON; null if they have no key
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
+}
+
+// Entry is one encrypted addition to a notebook.
+type Entry struct {
+	Seq       int       `json:"seq"`
+	Mine      bool      `json:"mine"`
+	PeerKey   []byte    `json:"peer_key"` // the other side's key when this was written
+	MyKey     []byte    `json:"my_key"`
+	Box       []byte    `json:"box"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// NewEntry is what a phone sends.
+type NewEntry struct {
+	ClientID     string `json:"client_id"`
+	SenderKey    []byte `json:"sender_key"`
+	RecipientKey []byte `json:"recipient_key"`
+	Box          []byte `json:"box"`
+}
+
+const selectNotebook = `
+	SELECT n.id::text, n.kind, n.match_id::text, n.entry_count,
+	       CASE WHEN n.user_a = $1 THEN n.read_a ELSE n.read_b END,
+	       coalesce(n.last_author = $1, false), n.ended_at IS NOT NULL, k.public_key, n.created_at, n.updated_at
+	FROM notebooks n
+	LEFT JOIN user_keys k ON k.purpose = n.kind
+		AND k.user_id = CASE WHEN n.user_a = $1 THEN n.user_b ELSE n.user_a END `
+
+func scanNotebook(r pgx.CollectableRow) (Notebook, error) {
+	var n Notebook
+	err := r.Scan(&n.ID, &n.Kind, &n.MatchID, &n.EntryCount, &n.ReadSeq, &n.LastMine, &n.Ended, &n.PeerKey, &n.CreatedAt, &n.UpdatedAt)
+	return n, err
+}
+
+// SetKeys saves this phone's public keys. Having a bottle key puts you by the sea.
+func (s *Service) SetKeys(ctx context.Context, userID string, bottle, match []byte) error {
+	if len(bottle) != 32 || len(match) != 32 {
+		return ErrBadEntry
+	}
+	_, err := s.DB.Exec(ctx, `
+		INSERT INTO user_keys (user_id, purpose, public_key) VALUES ($1, 'bottle', $2), ($1, 'match', $3)
+		ON CONFLICT (user_id, purpose) DO UPDATE SET public_key = EXCLUDED.public_key, updated_at = now()`,
+		userID, bottle, match)
+	return err
+}
+
+// Draw picks a random reader for a new bottle. The bottle stays invisible to them
+// until its first entry arrives: the phone needs their key to encrypt it.
+func (s *Service) Draw(ctx context.Context, userID string) (Notebook, error) {
+	if err := s.allow(ctx, "bottle:"+userID, DailyThrows); err != nil {
+		return Notebook{}, err
+	}
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return Notebook{}, err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+
+	// Bottles that were drawn earlier but never thrown are of no use.
+	if _, err := tx.Exec(ctx,
+		"DELETE FROM notebooks WHERE user_a = $1 AND kind = 'bottle' AND entry_count = 0", userID); err != nil {
+		return Notebook{}, err
+	}
+	var id string
+	err = tx.QueryRow(ctx, `
+		INSERT INTO notebooks (kind, user_a, user_b)
+		SELECT 'bottle', $1, k.user_id FROM user_keys k
+		WHERE k.purpose = 'bottle' AND k.user_id <> $1
+		  AND NOT EXISTS (SELECT 1 FROM notebook_reports r
+			WHERE (r.reporter_id = $1 AND r.reported_id = k.user_id)
+			   OR (r.reporter_id = k.user_id AND r.reported_id = $1))
+		  AND NOT EXISTS (SELECT 1 FROM blocks b JOIN identities i ON i.id_hash = b.id_hash AND i.revoked_at IS NULL
+			WHERE (b.owner_id = $1 AND i.user_id = k.user_id)
+			   OR (b.owner_id = k.user_id AND i.user_id = $1))
+		ORDER BY random() LIMIT 1
+		RETURNING id::text`, userID).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Notebook{}, ErrEmptySea
+	}
+	if err != nil {
+		return Notebook{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Notebook{}, err
+	}
+	return s.get(ctx, userID, id)
+}
+
+// OpenMatch returns the notebook of a match. The first call creates it.
+func (s *Service) OpenMatch(ctx context.Context, userID, matchID string) (Notebook, error) {
+	if !uuidRe.MatchString(matchID) {
+		return Notebook{}, ErrNotFound
+	}
+	if _, err := s.DB.Exec(ctx, `
+		INSERT INTO notebooks (kind, user_a, user_b, match_id)
+		SELECT 'match', user_lo, user_hi, id FROM matches WHERE id = $2 AND (user_lo = $1 OR user_hi = $1)
+		ON CONFLICT (match_id) DO NOTHING`, userID, matchID); err != nil {
+		return Notebook{}, err
+	}
+	return s.one(ctx, userID, "WHERE n.match_id = $2 AND (n.user_a = $1 OR n.user_b = $1)", matchID)
+}
+
+func (s *Service) get(ctx context.Context, userID, id string) (Notebook, error) {
+	if !uuidRe.MatchString(id) {
+		return Notebook{}, ErrNotFound
+	}
+	// A bottle that was drawn but not thrown exists only for the person who drew it.
+	return s.one(ctx, userID, `WHERE n.id = $2 AND (n.user_a = $1
+		OR (n.user_b = $1 AND (n.kind = 'match' OR n.entry_count > 0)))`, id)
+}
+
+func (s *Service) one(ctx context.Context, userID, where, arg string) (Notebook, error) {
+	rows, err := s.DB.Query(ctx, selectNotebook+where, userID, arg)
+	if err != nil {
+		return Notebook{}, err
+	}
+	n, err := pgx.CollectExactlyOneRow(rows, scanNotebook)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Notebook{}, ErrNotFound
+	}
+	return n, err
+}
+
+// List returns my notebooks that have pages in them, newest activity first.
+func (s *Service) List(ctx context.Context, userID string) ([]Notebook, error) {
+	rows, err := s.DB.Query(ctx, selectNotebook+`
+		WHERE (n.user_a = $1 OR n.user_b = $1) AND n.entry_count > 0
+		ORDER BY n.updated_at DESC LIMIT 500`, userID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, scanNotebook)
+}
+
+// Entries returns the next few entries after a sequence number. Call it until it returns none.
+func (s *Service) Entries(ctx context.Context, userID, id string, after int) ([]Entry, error) {
+	if _, err := s.get(ctx, userID, id); err != nil {
+		return nil, err
+	}
+	rows, err := s.DB.Query(ctx, `
+		SELECT seq, author_id = $1,
+		       CASE WHEN author_id = $1 THEN recipient_key ELSE sender_key END,
+		       CASE WHEN author_id = $1 THEN sender_key ELSE recipient_key END, box, created_at
+		FROM notebook_entries WHERE notebook_id = $2 AND seq > $3
+		ORDER BY seq LIMIT $4`, userID, id, after, entriesPerPage)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Entry, error) {
+		var e Entry
+		err := r.Scan(&e.Seq, &e.Mine, &e.PeerKey, &e.MyKey, &e.Box, &e.CreatedAt)
+		return e, err
+	})
+}
+
+// Add appends an encrypted entry and tells the other person. Sending the same
+// client_id again returns the first result, so a phone can retry safely.
+func (s *Service) Add(ctx context.Context, userID, id string, in NewEntry) (Notebook, error) {
+	if !uuidRe.MatchString(id) {
+		return Notebook{}, ErrNotFound
+	}
+	// 40 = 24-byte nonce + 16-byte tag
+	if !uuidRe.MatchString(in.ClientID) || len(in.Box) <= 40 || len(in.Box) > MaxBox {
+		return Notebook{}, ErrBadEntry
+	}
+	// Before the transaction: it takes its own connection, and the pool is small.
+	if err := s.allow(ctx, "entry:"+userID, DailyEntries); err != nil {
+		return Notebook{}, err
+	}
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return Notebook{}, err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+
+	// The row lock puts two writers in order, so each entry gets its own number.
+	var kind, peer string
+	var count int
+	var lastMine, ended bool
+	err = tx.QueryRow(ctx, `
+		SELECT kind, CASE WHEN user_a = $1 THEN user_b ELSE user_a END::text, entry_count,
+		       coalesce(last_author = $1, false), ended_at IS NOT NULL
+		FROM notebooks
+		WHERE id = $2 AND (user_a = $1 OR (user_b = $1 AND (kind = 'match' OR entry_count > 0)))
+		FOR UPDATE`, userID, id).Scan(&kind, &peer, &count, &lastMine, &ended)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Notebook{}, ErrNotFound
+	}
+	if err != nil {
+		return Notebook{}, err
+	}
+
+	var repeat bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM notebook_entries
+		WHERE notebook_id = $1 AND client_id = $2 AND author_id = $3)`, id, in.ClientID, userID).Scan(&repeat); err != nil {
+		return Notebook{}, err
+	}
+	if repeat {
+		tx.Rollback(ctx) //nolint:errcheck
+		return s.get(ctx, userID, id)
+	}
+
+	if ended {
+		return Notebook{}, ErrEnded
+	}
+	if kind == KindBottle && lastMine {
+		return Notebook{}, ErrNotYourTurn
+	}
+	var blocked bool
+	if err := tx.QueryRow(ctx, `
+		SELECT EXISTS (SELECT 1 FROM blocks b JOIN identities i ON i.id_hash = b.id_hash AND i.revoked_at IS NULL
+			WHERE (b.owner_id = $1 AND i.user_id = $2) OR (b.owner_id = $2 AND i.user_id = $1))`, userID, peer,
+	).Scan(&blocked); err != nil {
+		return Notebook{}, err
+	}
+	if blocked {
+		return Notebook{}, ErrEnded
+	}
+
+	// Both keys must be the current ones, or the other phone can't open the box.
+	var peerHasKey, keysMatch bool
+	if err := tx.QueryRow(ctx, `
+		SELECT EXISTS (SELECT 1 FROM user_keys WHERE user_id = $2 AND purpose = $3),
+		       EXISTS (SELECT 1 FROM user_keys WHERE user_id = $1 AND purpose = $3 AND public_key = $4)
+		   AND EXISTS (SELECT 1 FROM user_keys WHERE user_id = $2 AND purpose = $3 AND public_key = $5)`,
+		userID, peer, kind, in.SenderKey, in.RecipientKey).Scan(&peerHasKey, &keysMatch); err != nil {
+		return Notebook{}, err
+	}
+	if !peerHasKey {
+		return Notebook{}, ErrNotReady
+	}
+	if !keysMatch {
+		return Notebook{}, ErrKeyChanged
+	}
+
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO notebook_entries (notebook_id, seq, client_id, author_id, sender_key, recipient_key, box)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+		id, count+1, in.ClientID, userID, in.SenderKey, in.RecipientKey, in.Box); err != nil {
+		return Notebook{}, err
+	}
+	// read_* is left alone: my own entry must not mark an unread one from them as read.
+	if _, err := tx.Exec(ctx,
+		"UPDATE notebooks SET entry_count = $2, last_author = $3, updated_at = now() WHERE id = $1", id, count+1, userID); err != nil {
+		return Notebook{}, err
+	}
+	outboxKind := "bottle"
+	if kind == KindMatch {
+		outboxKind = "notebook"
+	}
+	if _, err := tx.Exec(ctx, "INSERT INTO outbox (user_id, kind) VALUES ($1, $2)", peer, outboxKind); err != nil {
+		return Notebook{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Notebook{}, err
+	}
+	return s.get(ctx, userID, id)
+}
+
+// MarkRead records how far I have read.
+func (s *Service) MarkRead(ctx context.Context, userID, id string, seq int) error {
+	return s.update(ctx, `
+		UPDATE notebooks SET
+			read_a = CASE WHEN user_a = $1 THEN greatest(read_a, least($3, entry_count)) ELSE read_a END,
+			read_b = CASE WHEN user_b = $1 THEN greatest(read_b, least($3, entry_count)) ELSE read_b END
+		WHERE id = $2 AND (user_a = $1 OR user_b = $1)`, userID, id, seq)
+}
+
+// End lets a bottle drift away: nobody can write in it any more.
+func (s *Service) End(ctx context.Context, userID, id string) error {
+	return s.update(ctx, `
+		UPDATE notebooks SET ended_at = coalesce(ended_at, now())
+		WHERE id = $2 AND kind = 'bottle' AND (user_a = $1 OR user_b = $1)`, userID, id)
+}
+
+// Report ends a bottle and keeps these two apart from now on.
+// The server can't read the pages, so a report holds no content.
+func (s *Service) Report(ctx context.Context, userID, id string) error {
+	if err := s.End(ctx, userID, id); err != nil {
+		return err
+	}
+	_, err := s.DB.Exec(ctx, `
+		INSERT INTO notebook_reports (reporter_id, reported_id, notebook_id)
+		SELECT $1, CASE WHEN user_a = $1 THEN user_b ELSE user_a END, id FROM notebooks WHERE id = $2
+		ON CONFLICT DO NOTHING`, userID, id)
+	return err
+}
+
+func (s *Service) update(ctx context.Context, sql, userID, id string, args ...any) error {
+	if !uuidRe.MatchString(id) {
+		return ErrNotFound
+	}
+	tag, err := s.DB.Exec(ctx, sql, append([]any{userID, id}, args...)...)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *Service) allow(ctx context.Context, key string, limit int) error {
+	if s.Limiter == nil {
+		return nil
+	}
+	ok, err := s.Limiter.Allow(ctx, key, limit, 24*time.Hour)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return ErrTooMany
+	}
+	return nil
+}

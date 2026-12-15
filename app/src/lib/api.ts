@@ -32,6 +32,12 @@ export function setToken(t: string | null) {
   token = t;
 }
 
+/** Called when the server no longer knows this session, for example after the app moved to another server. */
+let onSignedOut: (() => void) | null = null;
+export function whenSignedOut(f: (() => void) | null) {
+  onSignedOut = f;
+}
+
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   let res: Response;
   try {
@@ -48,6 +54,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   }
   if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && data.error === 'unauthorized' && token) onSignedOut?.();
   if (!res.ok) throw new ApiError(res.status, data.error ?? 'unknown', data.message ?? 'something went wrong');
   return data as T;
 }
@@ -60,6 +67,22 @@ export const fromServerWish = (w: ServerWish): Wish => ({
   refreshedAt: w.refreshed_at,
   expiresAt: w.expires_at,
 });
+
+export type ServerNotebook = {
+  id: string;
+  kind: 'bottle' | 'match';
+  match_id: string | null;
+  entry_count: number;
+  read_seq: number;
+  last_mine: boolean;
+  ended: boolean;
+  peer_key: string | null;
+  created_at: string;
+  updated_at: string;
+};
+/** `box` is encrypted. The server can't read it. */
+export type ServerEntry = { seq: number; mine: boolean; peer_key: string; my_key: string; box: string; created_at: string };
+type NewEntry = { client_id: string; sender_key: string; recipient_key: string; box: string };
 
 export type Me = { user_id: string; match_window_days: number; wish_cap: number; active_wishes: number };
 export type ServerMatch = { id: string; person_ref: string; matched_at: string; seen_at: string | null };
@@ -88,6 +111,16 @@ export const api = {
 
   block: (phones: string[]) => call<void>('POST', '/v1/blocks', { phones }),
   unblock: (phones: string[]) => call<void>('POST', '/v1/blocks/remove', { phones }),
+
+  putKeys: (bottle: string, match: string) => call<void>('PUT', '/v1/keys', { bottle, match }),
+  drawBottle: () => call<ServerNotebook>('POST', '/v1/bottles'),
+  openMatchNotebook: (matchId: string) => call<ServerNotebook>('POST', `/v1/matches/${matchId}/notebook`),
+  listNotebooks: () => call<{ notebooks: ServerNotebook[] | null }>('GET', '/v1/notebooks'),
+  listEntries: (id: string, after: number) => call<{ entries: ServerEntry[] | null }>('GET', `/v1/notebooks/${id}/entries?after=${after}`),
+  addEntry: (id: string, entry: NewEntry) => call<ServerNotebook>('POST', `/v1/notebooks/${id}/entries`, entry),
+  markNotebookRead: (id: string, seq: number) => call<void>('POST', `/v1/notebooks/${id}/read`, { seq }),
+  endNotebook: (id: string) => call<void>('POST', `/v1/notebooks/${id}/end`),
+  reportNotebook: (id: string) => call<void>('POST', `/v1/notebooks/${id}/report`),
 
   putDevice: (platform: 'ios' | 'android', pushToken: string) =>
     call<void>('PUT', '/v1/devices', { platform, push_token: pushToken }),

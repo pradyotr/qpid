@@ -5,11 +5,13 @@ import { router, useLocalSearchParams } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import Animated, { useAnimatedStyle, useSharedValue, withSequence, withSpring, withTiming } from 'react-native-reanimated';
 import * as db from '../../lib/db';
-import type { Person, Stroke, Wish } from '../../lib/types';
+import type { Person, Wish } from '../../lib/types';
 import { isLive } from '../../lib/types';
 import { activeWishCount, sendWish } from '../../lib/wishes';
-import { DEFAULT_STYLE, INKS, styleFor } from '../../notes/styles';
-import { InkRow, LetterSheet, ModeToggle } from '../../components/LetterSheet';
+import { cleanPages } from '../../notes/pages';
+import { useLetter } from '../../notes/useLetter';
+import { DEFAULT_STYLE, styleFor } from '../../notes/styles';
+import { ModeToggle, Notebook, type EditMode } from '../../components/Notebook';
 import { HeartIcon } from '../../components/Heart';
 import { Body, Hand, PillButton } from '../../components/ui';
 import { colors, fonts } from '../../theme';
@@ -25,10 +27,8 @@ export default function Write() {
   const [matched, setMatched] = useState(false);
   const [capFull, setCapFull] = useState(false);
 
-  const [mode, setMode] = useState<'type' | 'draw'>('type');
-  const [body, setBody] = useState('');
-  const [strokes, setStrokes] = useState<Stroke[]>([]);
-  const [ink, setInk] = useState(INKS[0]);
+  const [mode, setMode] = useState<EditMode>('type');
+  const letter = useLetter(`person:${ref}`);
 
   const [sendWishToo, setSendWishToo] = useState(true);
   const [phase, setPhase] = useState<'writing' | 'sealing' | 'done'>('writing');
@@ -47,7 +47,7 @@ export default function Write() {
   }, [ref]);
 
   const canWish = !!person && !matched && !person.blocked && !capFull;
-  const empty = body.trim() === '' && strokes.length === 0;
+  const { empty } = letter;
 
   // The wax seal stamps down.
   const sealScale = useSharedValue(0);
@@ -59,7 +59,8 @@ export default function Write() {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     sealScale.value = withSequence(withTiming(1.35, { duration: 180 }), withSpring(1, { damping: 7 }));
 
-    const note = await db.saveNote({ personRef: person.ref, style: style.id, body: body.trim(), strokes });
+    const note = await db.saveNote({ personRef: person.ref, style: style.id, pages: cleanPages(letter.pages) });
+    await letter.finish();
 
     if (!(sendWishToo && canWish)) {
       finish('tucked into your diary 🤍');
@@ -86,7 +87,7 @@ export default function Write() {
     setTimeout(() => router.back(), 1900);
   };
 
-  if (!person) return <View style={{ flex: 1, backgroundColor: colors.cream }} />;
+  if (!person || !letter.pages.length) return <View style={{ flex: 1, backgroundColor: colors.cream }} />;
 
   const wishHint = matched
     ? "you two already found each other. this one's for your diary."
@@ -102,28 +103,23 @@ export default function Write() {
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.cream }}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
         <View style={styles.top}>
-          <Pressable onPress={() => router.back()} hitSlop={12} disabled={phase !== 'writing'}>
+          <Pressable onPress={() => letter.leave(() => router.back())} hitSlop={12} disabled={phase !== 'writing'}>
             <Body soft>cancel</Body>
           </Pressable>
           <ModeToggle mode={mode} onChange={setMode} />
         </View>
 
-        <View style={{ flex: 1, paddingHorizontal: 16 }}>
-          <LetterSheet
-            style={style}
-            toName={person.name}
-            body={body}
-            onChangeBody={setBody}
-            strokes={strokes}
-            onAddStroke={(s) => setStrokes((prev) => [...prev, s])}
-            mode={phase === 'writing' ? mode : 'read'}
-            ink={ink}
-          >
-            <Animated.View style={[styles.seal, sealStyle]} pointerEvents="none">
-              <HeartIcon size={34} color="#FFE5E1" />
-            </Animated.View>
-          </LetterSheet>
-        </View>
+        <Notebook
+          pages={letter.pages}
+          setPages={letter.setPages}
+          style={style}
+          hello={`dear ${person.name.split(' ')[0]},`}
+          mode={phase === 'writing' ? mode : null}
+        >
+          <Animated.View style={[styles.seal, sealStyle]} pointerEvents="none">
+            <HeartIcon size={34} color="#FFE5E1" />
+          </Animated.View>
+        </Notebook>
 
         {phase === 'done' ? (
           <View style={styles.bottom}>
@@ -131,9 +127,6 @@ export default function Write() {
           </View>
         ) : (
           <View style={styles.bottom}>
-            {mode === 'draw' && (
-              <InkRow ink={ink} onInk={setInk} canUndo={strokes.length > 0} onUndo={() => setStrokes((s) => s.slice(0, -1))} />
-            )}
             <View style={styles.wishRow}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.wishTitle}>{isLive(wish) ? 'keep my wish alive ✨' : 'leave a wish to fate ✨'}</Text>
@@ -159,7 +152,7 @@ const styles = StyleSheet.create({
   top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 22, paddingVertical: 10 },
   seal: {
     position: 'absolute',
-    right: 22,
+    right: 34,
     bottom: 22,
     width: 64,
     height: 64,

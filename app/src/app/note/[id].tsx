@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import * as db from '../../lib/db';
-import type { Note, Person, Stroke } from '../../lib/types';
-import { INKS, styleFor } from '../../notes/styles';
-import { InkRow, LetterSheet, ModeToggle } from '../../components/LetterSheet';
+import type { Note, Person } from '../../lib/types';
+import { cleanPages, type SheetPage } from '../../notes/pages';
+import { confirmDelete } from '../../notes/deleteLetter';
+import { styleFor } from '../../notes/styles';
+import { ModeToggle, Notebook, type EditMode } from '../../components/Notebook';
 import { Body, PillButton } from '../../components/ui';
 import { colors, fonts } from '../../theme';
 
@@ -17,18 +19,15 @@ export default function NoteScreen() {
   const [person, setPerson] = useState<Person | null>(null);
 
   const [editing, setEditing] = useState(false);
-  const [mode, setMode] = useState<'type' | 'draw'>('type');
-  const [body, setBody] = useState('');
-  const [strokes, setStrokes] = useState<Stroke[]>([]);
-  const [ink, setInk] = useState(INKS[0]);
+  const [mode, setMode] = useState<EditMode>('type');
+  const [pages, setPages] = useState<SheetPage[]>([]);
 
   useEffect(() => {
     (async () => {
       const n = await db.getNote(id);
       setNote(n);
       if (n) {
-        setBody(n.body);
-        setStrokes(n.strokes);
+        setPages(n.pages);
         setPerson(await db.getPerson(n.personRef));
       }
     })();
@@ -38,20 +37,29 @@ export default function NoteScreen() {
   const style = styleFor(note.style);
 
   const date = new Date(note.createdAt).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
-  const changed = body.trim() !== note.body || strokes !== note.strokes;
-  const empty = body.trim() === '' && strokes.length === 0;
+  const changed = pages !== note.pages;
+  const empty = cleanPages(pages).length === 0;
 
   const cancel = () => {
-    setBody(note.body);
-    setStrokes(note.strokes);
-    setMode('type');
-    setEditing(false);
+    const stop = () => {
+      setPages(note.pages);
+      setMode('type');
+      setEditing(false);
+    };
+    if (!changed) stop();
+    else
+      Alert.alert('leave it as it was?', 'your changes to this letter will be gone.', [
+        { text: 'keep editing', style: 'cancel' },
+        { text: 'undo my changes', style: 'destructive', onPress: stop },
+      ]);
   };
 
   const save = async () => {
-    await db.updateNote(note.id, body.trim(), strokes);
+    const clean = cleanPages(pages);
+    await db.updateNote(note.id, clean);
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    setNote({ ...note, body: body.trim(), strokes });
+    setNote({ ...note, pages: clean });
+    setPages(clean);
     setMode('type');
     setEditing(false);
   };
@@ -72,38 +80,33 @@ export default function NoteScreen() {
               <Pressable onPress={() => router.back()} hitSlop={12}>
                 <Body soft>‹ back</Body>
               </Pressable>
-              <Pressable onPress={() => setEditing(true)} hitSlop={12} style={styles.editBtn}>
-                <Text style={styles.editText}>✎ edit</Text>
-              </Pressable>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 18 }}>
+                <Pressable onPress={() => confirmDelete(note, () => router.back())} hitSlop={12}>
+                  <Body style={{ color: colors.wax }}>delete</Body>
+                </Pressable>
+                <Pressable onPress={() => setEditing(true)} hitSlop={12} style={styles.editBtn}>
+                  <Text style={styles.editText}>✎ edit</Text>
+                </Pressable>
+              </View>
             </>
           )}
         </View>
 
-        <View style={{ flex: 1, paddingHorizontal: 16 }}>
-          <LetterSheet
-            style={style}
-            toName={person.name}
-            body={body}
-            onChangeBody={setBody}
-            strokes={strokes}
-            onAddStroke={(s) => setStrokes((prev) => [...prev, s])}
-            mode={editing ? mode : 'read'}
-            ink={ink}
-          />
-        </View>
+        <Notebook
+          pages={pages}
+          setPages={setPages}
+          style={style}
+          hello={`dear ${person.name.split(' ')[0]},`}
+          mode={editing ? mode : null}
+        />
 
         <View style={styles.bottom}>
           {editing ? (
-            <>
-              {mode === 'draw' && (
-                <InkRow ink={ink} onInk={setInk} canUndo={strokes.length > 0} onUndo={() => setStrokes((s) => s.slice(0, -1))} />
-              )}
-              <PillButton label="save changes" onPress={save} disabled={!changed || empty} />
-            </>
+            <PillButton label="save changes" onPress={save} disabled={!changed || empty} />
           ) : (
             <Body soft style={{ textAlign: 'center', fontSize: 13 }}>
               written {date}
-              {note.wished ? "  ·  ✨ carried your wish to fate" : '  ·  kept in your diary'}
+              {note.shared ? '  ·  💌 in your shared notebook' : note.wished ? "  ·  ✨ carried your wish to fate" : '  ·  kept in your diary'}
             </Body>
           )}
         </View>

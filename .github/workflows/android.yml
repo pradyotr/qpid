@@ -13,6 +13,9 @@ concurrency:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+    env:
+      # The server address holds a secret path, and this repo is public.
+      EXPO_PUBLIC_API_URL: ${{ secrets.QPID_API_URL }}
     defaults:
       run:
         working-directory: app
@@ -36,9 +39,15 @@ jobs:
         working-directory: app/android
         # Real phones are arm64. Building one architecture instead of four cuts the time and the APK size.
         run: ./gradlew --no-daemon assembleRelease -PreactNativeArchitectures=arm64-v8a
+      # Anyone can download the artifacts of a public repo. Open them with scripts/get-builds.sh.
+      - name: Encrypt apk
+        working-directory: app/android/app/build/outputs/apk/release
+        env:
+          BUILD_PASSWORD: ${{ secrets.QPID_BUILD_PASSWORD }}
+        run: openssl enc -aes-256-cbc -pbkdf2 -iter 300000 -salt -in app-release.apk -out qpid.apk.enc -pass env:BUILD_PASSWORD
       - name: Upload apk
         uses: actions/upload-artifact@v4
         with:
           name: qpid-apk
-          path: app/android/app/build/outputs/apk/release/app-release.apk
+          path: app/android/app/build/outputs/apk/release/qpid.apk.enc
           retention-days: 14

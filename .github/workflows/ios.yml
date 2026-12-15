@@ -13,6 +13,9 @@ concurrency:
 jobs:
   build-ipa:
     runs-on: macos-latest
+    env:
+      # The server address holds a secret path, and this repo is public.
+      EXPO_PUBLIC_API_URL: ${{ secrets.QPID_API_URL }}
     defaults:
       run:
         working-directory: app
@@ -28,6 +31,11 @@ jobs:
         run: xcodebuild -version
       - name: Build qpid.ipa
         run: bash scripts/build-ipa.sh
+      # Anyone can download the artifacts of a public repo. Open them with scripts/get-builds.sh.
+      - name: Encrypt ipa
+        env:
+          BUILD_PASSWORD: ${{ secrets.QPID_BUILD_PASSWORD }}
+        run: openssl enc -aes-256-cbc -pbkdf2 -iter 300000 -salt -in build/qpid.ipa -out build/qpid.ipa.enc -pass env:BUILD_PASSWORD
       - name: Upload build log
         if: always()
         uses: actions/upload-artifact@v4
@@ -40,5 +48,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: qpid-ipa
-          path: app/build/qpid.ipa
+          path: app/build/qpid.ipa.enc
           retention-days: 14

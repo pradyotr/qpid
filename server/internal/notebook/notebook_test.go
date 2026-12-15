@@ -1,0 +1,227 @@
+package notebook
+
+// Integration tests. They need Postgres, see matching_test.go.
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"sync"
+	"testing"
+
+	"github.com/pradyotr/qpid/server/internal/db"
+)
+
+var ctx = context.Background()
+
+func setup(t *testing.T) *Service {
+	t.Helper()
+	url := os.Getenv("QPID_TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("QPID_TEST_DATABASE_URL not set")
+	}
+	pool, err := db.Open(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `TRUNCATE users, otp_codes, rate_limits, outbox CASCADE`); err != nil {
+		t.Fatal(err)
+	}
+	return &Service{DB: pool}
+}
+
+func key(b byte) []byte { return bytes.Repeat([]byte{b}, 32) }
+
+// user n has bottle key n, match key n+100 and phone hash n.
+func newUser(t *testing.T, s *Service, n byte) string {
+	t.Helper()
+	var id string
+	if err := s.DB.QueryRow(ctx, "INSERT INTO users DEFAULT VALUES RETURNING id::text").Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec(ctx, "INSERT INTO identities (user_id, id_hash, key_version) VALUES ($1, $2, 1)", id, key(n)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetKeys(ctx, id, key(n), key(n+100)); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+var counter int
+
+func entry(from, to byte) NewEntry {
+	counter++
+	return NewEntry{ClientID: fmt.Sprintf("00000000-0000-4000-8000-%012d", counter), SenderKey: key(from), RecipientKey: key(to), Box: make([]byte, 64)}
+}
+
+func want(t *testing.T, got, want error) {
+	t.Helper()
+	if !errors.Is(got, want) {
+		t.Fatalf("got error %v, want %v", got, want)
+	}
+}
+
+func TestBottleGoesBackAndForth(t *testing.T) {
+	s := setup(t)
+	a := newUser(t, s, 1)
+	_, err := s.Draw(ctx, a)
+	want(t, err, ErrEmptySea)
+
+	b := newUser(t, s, 2)
+	stranger := newUser(t, s, 3)
+	// Keep the draw deterministic: only b is by the sea.
+	if _, err := s.DB.Exec(ctx, "DELETE FROM user_keys WHERE user_id = $1", stranger); err != nil {
+		t.Fatal(err)
+	}
+	n, err := s.Draw(ctx, a)
+	want(t, err, nil)
+	if !bytes.Equal(n.PeerKey, key(2)) {
+		t.Fatal("wrong peer key")
+	}
+	// Drawn but not thrown: b can't see it or write in it.
+	if l, _ := s.List(ctx, b); len(l) != 0 {
+		t.Fatal("b sees a bottle that was not thrown")
+	}
+	_, err = s.Add(ctx, b, n.ID, entry(2, 1))
+	want(t, err, ErrNotFound)
+
+	first := entry(1, 2)
+	n, err = s.Add(ctx, a, n.ID, first)
+	want(t, err, nil)
+	if n.EntryCount != 1 || !n.LastMine {
+		t.Fatalf("unexpected %+v", n)
+	}
+	// A retry of the same entry changes nothing.
+	n, err = s.Add(ctx, a, n.ID, first)
+	want(t, err, nil)
+	if n.EntryCount != 1 {
+		t.Fatal("a retry added a second entry")
+	}
+	_, err = s.Add(ctx, a, n.ID, entry(1, 2))
+	want(t, err, ErrNotYourTurn)
+	_, err = s.Add(ctx, stranger, n.ID, entry(3, 1))
+	want(t, err, ErrNotFound)
+	_, err = s.Entries(ctx, stranger, n.ID, 0)
+	want(t, err, ErrNotFound)
+
+	_, err = s.Add(ctx, b, n.ID, entry(2, 1))
+	want(t, err, nil)
+	es, err := s.Entries(ctx, b, n.ID, 0)
+	want(t, err, nil)
+	if len(es) != 2 || es[0].Mine || !es[1].Mine || !bytes.Equal(es[0].PeerKey, key(1)) || !bytes.Equal(es[1].PeerKey, key(1)) {
+		t.Fatalf("unexpected entries %+v", es)
+	}
+
+	want(t, s.MarkRead(ctx, a, n.ID, 99), nil)
+	l, _ := s.List(ctx, a)
+	if len(l) != 1 || l[0].ReadSeq != 2 || l[0].LastMine {
+		t.Fatalf("unexpected list %+v", l)
+	}
+	var out int
+	s.DB.QueryRow(ctx, "SELECT count(*) FROM outbox WHERE kind = 'bottle'").Scan(&out) //nolint:errcheck
+	if out != 2 {
+		t.Fatalf("got %d notifications, want 2", out)
+	}
+}
+
+func TestChangedKeyIsRefused(t *testing.T) {
+	s := setup(t)
+	a, b := newUser(t, s, 1), newUser(t, s, 2)
+	n, err := s.Draw(ctx, a)
+	want(t, err, nil)
+	want(t, s.SetKeys(ctx, b, key(9), key(109)), nil)
+	_, err = s.Add(ctx, a, n.ID, entry(1, 2))
+	want(t, err, ErrKeyChanged)
+	_, err = s.Add(ctx, a, n.ID, entry(1, 9))
+	want(t, err, nil)
+}
+
+func TestReportKeepsThemApart(t *testing.T) {
+	s := setup(t)
+	a, b := newUser(t, s, 1), newUser(t, s, 2)
+	n, _ := s.Draw(ctx, a)
+	_, err := s.Add(ctx, a, n.ID, entry(1, 2))
+	want(t, err, nil)
+	want(t, s.Report(ctx, b, n.ID), nil)
+	_, err = s.Add(ctx, b, n.ID, entry(2, 1))
+	want(t, err, ErrEnded)
+	for _, u := range []string{a, b} {
+		_, err = s.Draw(ctx, u)
+		want(t, err, ErrEmptySea)
+	}
+}
+
+func TestBlockedPeopleNeverShareABottle(t *testing.T) {
+	s := setup(t)
+	a, b := newUser(t, s, 1), newUser(t, s, 2)
+	if _, err := s.DB.Exec(ctx, "INSERT INTO blocks (owner_id, id_hash, key_version) VALUES ($1, $2, 1)", a, key(2)); err != nil {
+		t.Fatal(err)
+	}
+	for _, u := range []string{a, b} {
+		_, err := s.Draw(ctx, u)
+		want(t, err, ErrEmptySea)
+	}
+}
+
+func TestMatchNotebook(t *testing.T) {
+	s := setup(t)
+	a, b, c := newUser(t, s, 1), newUser(t, s, 2), newUser(t, s, 3)
+	var match string
+	if err := s.DB.QueryRow(ctx, `
+		WITH i AS (INSERT INTO intents (owner_id, person_ref, expires_at)
+			VALUES ($1, gen_random_uuid(), now()), ($2, gen_random_uuid(), now()) RETURNING id)
+		INSERT INTO matches (user_lo, user_hi, intent_lo, intent_hi)
+		SELECT least($1::uuid, $2::uuid), greatest($1::uuid, $2::uuid), (SELECT id FROM i LIMIT 1), (SELECT id FROM i OFFSET 1)
+		RETURNING id::text`, a, b).Scan(&match); err != nil {
+		t.Fatal(err)
+	}
+	n, err := s.OpenMatch(ctx, a, match)
+	want(t, err, nil)
+	m, err := s.OpenMatch(ctx, b, match)
+	want(t, err, nil)
+	if n.ID != m.ID {
+		t.Fatal("they got different notebooks")
+	}
+	_, err = s.OpenMatch(ctx, c, match)
+	want(t, err, ErrNotFound)
+
+	// No turns here, and simultaneous pages must all be kept.
+	var wg sync.WaitGroup
+	errs := make([]error, 10)
+	es := make([]NewEntry, 10)
+	for i := range es {
+		if i%2 == 0 {
+			es[i] = entry(101, 102)
+		} else {
+			es[i] = entry(102, 101)
+		}
+	}
+	for i := range es {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, errs[i] = s.Add(ctx, []string{a, b}[i%2], n.ID, es[i])
+		}()
+	}
+	wg.Wait()
+	for _, e := range errs {
+		want(t, e, nil)
+	}
+	n, _ = s.OpenMatch(ctx, a, match)
+	if n.EntryCount != 10 {
+		t.Fatalf("got %d entries, want 10", n.EntryCount)
+	}
+	// Blocking them afterwards closes the notebook.
+	if _, err := s.DB.Exec(ctx, "INSERT INTO blocks (owner_id, id_hash, key_version) VALUES ($1, $2, 1)", a, key(2)); err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.Add(ctx, b, n.ID, entry(102, 101))
+	want(t, err, ErrEnded)
+}

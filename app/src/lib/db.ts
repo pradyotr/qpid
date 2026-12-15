@@ -7,11 +7,12 @@
 import * as SQLite from 'expo-sqlite';
 import * as SecureStore from 'expo-secure-store';
 import * as Crypto from 'expo-crypto';
-import type { MatchRow, Note, Person, Stroke, Wish } from './types';
+import { forgetKeys } from './boxes';
+import type { MatchRow, Note, Notebook, NotebookEntry, Page, Person, Wish } from './types';
 
 const DB_NAME = 'qpid.db';
 const KEY_NAME = 'qpid.db.key';
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 
 let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
 
@@ -91,6 +92,35 @@ async function migrate(db: SQLite.SQLiteDatabase) {
       );
     `);
   }
+  if (version < 2) {
+    await db.withTransactionAsync(async () => {
+      // Letters became notebooks. Older letters keep body and strokes; toNote reads them as one page.
+      await db.execAsync(`
+        ALTER TABLE notes ADD COLUMN pages TEXT NOT NULL DEFAULT '';
+        ALTER TABLE notes ADD COLUMN shared INTEGER NOT NULL DEFAULT 0;
+        CREATE TABLE notebooks (
+          id TEXT PRIMARY KEY NOT NULL,
+          kind TEXT NOT NULL,
+          match_id TEXT,
+          updated_at TEXT NOT NULL,
+          data TEXT NOT NULL
+        );
+        CREATE TABLE notebook_entries (
+          notebook_id TEXT NOT NULL,
+          seq INTEGER NOT NULL,
+          mine INTEGER NOT NULL,
+          created_at TEXT NOT NULL,
+          payload TEXT,
+          PRIMARY KEY (notebook_id, seq)
+        );
+        CREATE TABLE drafts (
+          key TEXT PRIMARY KEY NOT NULL,
+          pages TEXT NOT NULL
+        );
+        PRAGMA user_version = 2;
+      `);
+    });
+  }
   if (version < SCHEMA_VERSION) await db.execAsync(`PRAGMA user_version = ${SCHEMA_VERSION}`);
 }
 
@@ -103,6 +133,7 @@ export async function wipeLocal(): Promise<void> {
   }
   await SQLite.deleteDatabaseAsync(DB_NAME);
   await SecureStore.deleteItemAsync(KEY_NAME);
+  await forgetKeys();
 }
 
 // ---------- persons ----------
@@ -155,23 +186,25 @@ export async function setBlocked(ref: string, blocked: boolean) {
 
 // ---------- notes ----------
 
-type NoteRow = { id: string; person_ref: string; style: string; body: string; strokes: string; wished: number; created_at: number };
+type NoteRow = { id: string; person_ref: string; style: string; body: string; strokes: string; pages: string; wished: number; shared: number; created_at: number };
 const toNote = (r: NoteRow): Note => ({
   id: r.id,
   personRef: r.person_ref,
   style: r.style,
-  body: r.body,
-  strokes: JSON.parse(r.strokes) as Stroke[],
+  pages: r.pages
+    ? (JSON.parse(r.pages) as Page[])
+    : [{ id: r.id, body: r.body, strokes: JSON.parse(r.strokes), stickers: [] }],
   wished: !!r.wished,
+  shared: !!r.shared,
   createdAt: r.created_at,
 });
 
-export async function saveNote(n: Omit<Note, 'id' | 'createdAt' | 'wished'>): Promise<Note> {
+export async function saveNote(n: Omit<Note, 'id' | 'createdAt' | 'wished' | 'shared'>): Promise<Note> {
   const db = await getDb();
-  const note: Note = { ...n, id: Crypto.randomUUID(), createdAt: Date.now(), wished: false };
+  const note: Note = { ...n, id: Crypto.randomUUID(), createdAt: Date.now(), wished: false, shared: false };
   await db.runAsync(
-    'INSERT INTO notes (id, person_ref, style, body, strokes, wished, created_at) VALUES (?, ?, ?, ?, ?, 0, ?)',
-    note.id, note.personRef, note.style, note.body, JSON.stringify(note.strokes), note.createdAt,
+    'INSERT INTO notes (id, person_ref, style, pages, wished, created_at) VALUES (?, ?, ?, ?, 0, ?)',
+    note.id, note.personRef, note.style, JSON.stringify(note.pages), note.createdAt,
   );
   return note;
 }
@@ -182,15 +215,26 @@ export async function getNote(id: string): Promise<Note | null> {
   return r ? toNote(r) : null;
 }
 
-/** Edits a letter's words and doodles. It never touches the wish. */
-export async function updateNote(id: string, body: string, strokes: Stroke[]) {
+/** Edits a letter's pages. It never touches the wish. */
+export async function updateNote(id: string, pages: Page[]) {
   const db = await getDb();
-  await db.runAsync('UPDATE notes SET body = ?, strokes = ? WHERE id = ?', body, JSON.stringify(strokes), id);
+  await db.runAsync('UPDATE notes SET pages = ? WHERE id = ?', JSON.stringify(pages), id);
 }
 
 export async function markNoteWished(id: string) {
   const db = await getDb();
   await db.runAsync('UPDATE notes SET wished = 1 WHERE id = ?', id);
+}
+
+/** Deletes a letter from this phone for good. A copy in a shared notebook stays there. */
+export async function deleteNote(id: string) {
+  const db = await getDb();
+  await db.runAsync('DELETE FROM notes WHERE id = ?', id);
+}
+
+export async function markNoteShared(id: string) {
+  const db = await getDb();
+  await db.runAsync('UPDATE notes SET shared = 1 WHERE id = ?', id);
 }
 
 export async function notesFor(personRef: string): Promise<Note[]> {
@@ -200,13 +244,21 @@ export async function notesFor(personRef: string): Promise<Note[]> {
   )).map(toNote);
 }
 
-/** People you've written to, most recent first, with their note count. */
+/**
+ * People you've written to, most recent first, with their note count. Someone with a live wish or
+ * a match stays on the list even after you delete every letter, so a wish can't get lost.
+ */
 export async function peopleOnMyMind(): Promise<{ person: Person; lastNoteAt: number; count: number }[]> {
   const db = await getDb();
   const rows = await db.getAllAsync<PersonRow & { last: number; n: number }>(`
-    SELECT p.*, max(n.created_at) AS last, count(n.id) AS n
-    FROM persons p JOIN notes n ON n.person_ref = p.ref
-    GROUP BY p.ref ORDER BY last DESC`);
+    SELECT p.*, coalesce(max(n.created_at), p.created_at) AS last, count(n.id) AS n
+    FROM persons p LEFT JOIN notes n ON n.person_ref = p.ref
+    GROUP BY p.ref
+    HAVING n > 0
+      OR EXISTS (SELECT 1 FROM matches m WHERE m.person_ref = p.ref)
+      OR EXISTS (SELECT 1 FROM wishes w WHERE w.person_ref = p.ref AND w.status = 'active'
+                 AND w.expires_at > strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    ORDER BY last DESC`);
   return rows.map((r) => ({ person: toPerson(r), lastNoteAt: r.last, count: r.n }));
 }
 
@@ -274,4 +326,79 @@ export async function unseenMatches(): Promise<MatchRow[]> {
 export async function markMatchSeenLocal(id: string) {
   const db = await getDb();
   await db.runAsync('UPDATE matches SET seen = 1 WHERE id = ?', id);
+}
+
+// ---------- shared notebooks (decrypted copies, inside this encrypted database) ----------
+
+export async function putNotebook(n: Notebook) {
+  const db = await getDb();
+  await db.runAsync(
+    `INSERT INTO notebooks (id, kind, match_id, updated_at, data) VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT (id) DO UPDATE SET updated_at = excluded.updated_at, data = excluded.data`,
+    n.id, n.kind, n.matchId, n.updatedAt, JSON.stringify(n),
+  );
+}
+
+export async function getNotebook(id: string): Promise<Notebook | null> {
+  const db = await getDb();
+  const r = await db.getFirstAsync<{ data: string }>('SELECT data FROM notebooks WHERE id = ?', id);
+  return r ? JSON.parse(r.data) : null;
+}
+
+/** Newest activity first. */
+export async function notebooksOf(kind: Notebook['kind']): Promise<Notebook[]> {
+  const db = await getDb();
+  const rows = await db.getAllAsync<{ data: string }>('SELECT data FROM notebooks WHERE kind = ? ORDER BY updated_at DESC', kind);
+  return rows.map((r) => JSON.parse(r.data));
+}
+
+/** Forgets notebooks that the server no longer has, for example after the other person deleted their account. */
+export async function keepOnlyNotebooks(ids: string[]) {
+  const db = await getDb();
+  const keep = new Set(ids);
+  for (const { id } of await db.getAllAsync<{ id: string }>('SELECT id FROM notebooks')) {
+    if (keep.has(id)) continue;
+    await db.runAsync('DELETE FROM notebook_entries WHERE notebook_id = ?', id);
+    await db.runAsync('DELETE FROM notebooks WHERE id = ?', id);
+  }
+}
+
+export async function lastEntrySeq(notebookId: string): Promise<number> {
+  const db = await getDb();
+  const r = await db.getFirstAsync<{ n: number | null }>('SELECT max(seq) AS n FROM notebook_entries WHERE notebook_id = ?', notebookId);
+  return r?.n ?? 0;
+}
+
+export async function putEntry(e: NotebookEntry) {
+  const db = await getDb();
+  await db.runAsync(
+    'INSERT OR REPLACE INTO notebook_entries (notebook_id, seq, mine, created_at, payload) VALUES (?, ?, ?, ?, ?)',
+    e.notebookId, e.seq, e.mine ? 1 : 0, e.createdAt, e.payload,
+  );
+}
+
+export async function entriesOf(notebookId: string): Promise<NotebookEntry[]> {
+  const db = await getDb();
+  const rows = await db.getAllAsync<{ seq: number; mine: number; created_at: string; payload: string | null }>(
+    'SELECT seq, mine, created_at, payload FROM notebook_entries WHERE notebook_id = ? ORDER BY seq', notebookId,
+  );
+  return rows.map((r) => ({ notebookId, seq: r.seq, mine: !!r.mine, createdAt: r.created_at, payload: r.payload }));
+}
+
+// ---------- drafts ----------
+
+export async function getDraft(key: string): Promise<Page[] | null> {
+  const db = await getDb();
+  const r = await db.getFirstAsync<{ pages: string }>('SELECT pages FROM drafts WHERE key = ?', key);
+  return r ? JSON.parse(r.pages) : null;
+}
+
+export async function putDraft(key: string, pages: Page[]) {
+  const db = await getDb();
+  await db.runAsync('INSERT OR REPLACE INTO drafts (key, pages) VALUES (?, ?)', key, JSON.stringify(pages));
+}
+
+export async function dropDraft(key: string) {
+  const db = await getDb();
+  await db.runAsync('DELETE FROM drafts WHERE key = ?', key);
 }

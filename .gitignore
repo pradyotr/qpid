@@ -16,3 +16,4 @@ app/android/
 .DS_Store
 server/qpid
 app/build/
+builds/

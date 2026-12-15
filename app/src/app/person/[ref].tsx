@@ -7,12 +7,13 @@ import * as db from '../../lib/db';
 import type { Note, Person, Wish } from '../../lib/types';
 import { isLive } from '../../lib/types';
 import { daysLeft, lifeLeft } from '../../lib/wishes';
+import { matchNotebookId } from '../../lib/notebooks';
+import { confirmDelete } from '../../notes/deleteLetter';
 import { styleFor } from '../../notes/styles';
-import { Paper } from '../../components/Paper';
-import { StrokesLayer } from '../../components/StrokesLayer';
+import { PageView } from '../../components/PageView';
 import { BeatingHeart } from '../../components/Heart';
 import { Body, Card, Hand, PillButton } from '../../components/ui';
-import { colors, fonts } from '../../theme';
+import { colors, fonts, radius, shadow } from '../../theme';
 
 export default function PersonScreen() {
   const { ref } = useLocalSearchParams<{ ref: string }>();
@@ -33,6 +34,14 @@ export default function PersonScreen() {
 
   if (!person) return <View style={{ flex: 1, backgroundColor: colors.cream }} />;
   const live = isLive(wish);
+
+  const openNotebook = async () => {
+    try {
+      router.push(`/notebook/${await matchNotebookId(matchId!)}`);
+    } catch (e) {
+      Alert.alert('hmm', e instanceof ApiError ? e.message : 'something went wrong');
+    }
+  };
 
   const withdraw = () =>
     Alert.alert('take back your wish?', "your letters stay in your diary. you can wish again after a week.", [
@@ -94,10 +103,13 @@ export default function PersonScreen() {
 
             <Card style={{ gap: 10 }}>
               {matchId ? (
-                <Pressable onPress={() => router.push(`/match/${matchId}`)}>
-                  <Hand size={24}>💞 you found each other</Hand>
-                  <Body soft>tap to say hi</Body>
-                </Pressable>
+                <>
+                  <Pressable onPress={() => router.push(`/match/${matchId}`)}>
+                    <Hand size={24}>💞 you found each other</Hand>
+                    <Body soft>tap to say hi</Body>
+                  </Pressable>
+                  <PillButton kind="soft" label="📖  open your notebook" onPress={openNotebook} />
+                </>
               ) : live ? (
                 <>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
@@ -127,7 +139,7 @@ export default function PersonScreen() {
             </Card>
           </View>
         }
-        renderItem={({ item }) => <NotePreview note={item} onPress={() => router.push(`/note/${item.id}`)} />}
+        renderItem={({ item }) => <NotePreview note={item} name={person.name} onPress={() => router.push(`/note/${item.id}`)} onHold={() => confirmDelete(item, load)} />}
         ListFooterComponent={
           <Pressable onPress={toggleBlock} style={{ alignItems: 'center', marginTop: 20 }}>
             <Body soft style={{ fontSize: 13 }}>
@@ -143,33 +155,32 @@ export default function PersonScreen() {
   );
 }
 
-/** A small preview of one letter. Tap it to read the whole letter, or to edit it. */
-function NotePreview({ note, onPress }: { note: Note; onPress: () => void }) {
+/** A small preview of one letter. Tap it to read or edit the letter. Hold it to delete it. */
+function NotePreview({ note, name, onPress, onHold }: { note: Note; name: string; onPress: () => void; onHold: () => void }) {
   const style = styleFor(note.style);
   const { width: screen } = useWindowDimensions();
   const width = screen - 40;
   const date = new Date(note.createdAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
   return (
-    <Pressable onPress={onPress} style={({ pressed }) => pressed && { transform: [{ scale: 0.985 }] }}>
-      <Paper style={style} compact containerStyle={{ height: 170 }}>
-        <View style={{ padding: 16, paddingLeft: 30, gap: 4 }}>
-          <Text style={styles.date}>{date}{note.wished ? "  ·  ✨ carried your wish" : ''}</Text>
-          {!!note.body && (
-            <Text numberOfLines={4} style={{ fontFamily: style.font, fontSize: 22, color: style.ink, lineHeight: 26 }}>{note.body}</Text>
-          )}
-        </View>
-        {note.strokes.length > 0 && <StrokesLayer strokes={note.strokes} width={width} style={style} />}
+    <Pressable onPress={onPress} onLongPress={onHold} style={({ pressed }) => pressed && { transform: [{ scale: 0.985 }] }}>
+      <Text style={styles.date}>
+        {date}
+        {note.shared ? '  ·  💌 shared' : note.wished ? '  ·  ✨ carried your wish' : ''}
+      </Text>
+      <View style={styles.peek}>
+        <PageView page={note.pages[0]} width={width} style={style} hello={`dear ${name.split(' ')[0]},`} />
         <View style={styles.readTag} pointerEvents="none">
-          <Text style={styles.readText}>read ›</Text>
+          <Text style={styles.readText}>{note.pages.length > 1 ? `${note.pages.length} pages ›` : 'read ›'}</Text>
         </View>
-      </Paper>
+      </View>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   to: { fontFamily: fonts.hand, fontSize: 20, color: colors.inkSoft, marginBottom: -8 },
-  date: { fontFamily: fonts.ui, fontSize: 12, color: colors.inkSoft },
+  date: { fontFamily: fonts.ui, fontSize: 12, color: colors.inkSoft, marginBottom: 6, marginLeft: 4 },
+  peek: { height: 190, overflow: 'hidden', borderRadius: radius.m, ...shadow },
   fab: { position: 'absolute', bottom: 34, left: 0, right: 0, alignItems: 'center' },
   track: { height: 6, borderRadius: 3, backgroundColor: colors.blush, overflow: 'hidden' },
   fill: { height: 6, borderRadius: 3, backgroundColor: colors.wax },

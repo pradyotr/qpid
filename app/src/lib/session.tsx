@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import * as SecureStore from 'expo-secure-store';
-import { loadServer, setToken } from './api';
+import { loadServer, setToken, whenSignedOut } from './api';
+import { resetNotebookSession } from './notebooks';
 
 const TOKEN = 'qpid.token';
 const PHONE = 'qpid.phone';
@@ -44,6 +45,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     await SecureStore.setItemAsync(TOKEN, token, opts);
     await SecureStore.setItemAsync(PHONE, phone, opts);
     setToken(token);
+    resetNotebookSession();
     setSession({ status: 'in', phone });
   }, []);
 
@@ -53,6 +55,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setToken(null);
     setSession({ status: 'out' });
   }, []);
+
+  useEffect(() => {
+    whenSignedOut(() => {
+      signOut();
+    });
+    return () => whenSignedOut(null);
+  }, [signOut]);
 
   const value = useMemo(() => ({ session, signIn, signOut }), [session, signIn, signOut]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

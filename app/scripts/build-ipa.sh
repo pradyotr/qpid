@@ -28,6 +28,10 @@ xcodebuild \
   build > build/xcodebuild.log 2>&1
 STATUS=$?
 set -e
+# The log is uploaded, so the secret server address must not be in it.
+if [ -n "${EXPO_PUBLIC_API_URL:-}" ]; then
+  perl -pi -e 's/\Q$ENV{EXPO_PUBLIC_API_URL}\E/[server]/g' build/xcodebuild.log
+fi
 grep -E "error:|BUILD (SUCCEEDED|FAILED)" build/xcodebuild.log | tail -40 || true
 
 APP="build/DerivedData/Build/Products/Release-iphoneos/qpid.app"

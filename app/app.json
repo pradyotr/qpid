@@ -69,13 +69,22 @@
           "imageWidth": 160
         }
       ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "qpid opens the photo you choose, so you can cut it out and stick it in a letter.",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
+      ],
       "expo-font",
       "expo-localization",
       [
         "expo-build-properties",
         {
           "android": {
-            "usesCleartextTraffic": true
+            "usesCleartextTraffic": true,
+            "useLegacyPackaging": true
           }
         }
       ]

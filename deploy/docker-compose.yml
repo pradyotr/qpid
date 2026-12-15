@@ -1,0 +1,54 @@
+# qpid on the shared Google Cloud VM (e2-micro, 1 GB RAM). See deploy/README.md.
+# Caddy from ~/ancient terminates TLS and reaches this server over the ancient_default network.
+name: qpid
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "5m", max-file: "2" }
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    command: postgres -c shared_buffers=32MB -c max_connections=20 -c max_wal_size=128MB -c min_wal_size=32MB
+    environment:
+      POSTGRES_USER: qpid
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?}
+      POSTGRES_DB: qpid
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    mem_limit: 200m
+    logging: *logging
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U qpid"]
+      interval: 30s
+      start_period: 30s
+      start_interval: 1s
+
+  server:
+    image: qpid-server:latest
+    pull_policy: never
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      QPID_DATABASE_URL: postgres://qpid:${DB_PASSWORD:?}@db:5432/qpid?sslmode=disable
+      QPID_PEPPERS: ${QPID_PEPPERS:?}
+      # TESTING ONLY: no OTP. Caddy serves the API only under the secret path in .env.
+      QPID_AUTH: open
+      QPID_SMS: log
+      QPID_PUSH: log
+      QPID_TRUST_PROXY: "true"
+    mem_limit: 128m
+    logging: *logging
+    networks:
+      default: {}
+      ancient:
+        aliases: [qpid]
+
+networks:
+  ancient:
+    external: true
+    name: ancient_default
+
+volumes:
+  pgdata:

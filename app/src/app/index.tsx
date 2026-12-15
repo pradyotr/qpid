@@ -6,27 +6,34 @@ import * as db from '../lib/db';
 import type { MatchRow, Person, Wish } from '../lib/types';
 import { isLive } from '../lib/types';
 import { syncFromServer } from '../lib/wishes';
+import { isUnread, syncNotebooks } from '../lib/notebooks';
 import { Envelope } from '../components/Envelope';
+import { Bob, BottleArt, Sea } from '../components/Sea';
 import { Body, Hand, PillButton, WishHearts } from '../components/ui';
 import { colors, fonts, radius, shadow } from '../theme';
 
 const WISH_CAP = 3;
 
-type Row = { person: Person; count: number; wish: Wish | null; matched: boolean };
+type Row = { person: Person; count: number; wish: Wish | null; matched: boolean; newPages: boolean };
 
 export default function Home() {
   const [rows, setRows] = useState<Row[]>([]);
   const [unseen, setUnseen] = useState<{ match: MatchRow; name: string }[]>([]);
   const [activeCount, setActiveCount] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
+  const [bottles, setBottles] = useState({ total: 0, fresh: 0 });
 
   const loadLocal = useCallback(async () => {
-    const [people, wishes] = await Promise.all([db.peopleOnMyMind(), db.allWishes()]);
+    const [people, wishes, shared, atSea] = await Promise.all([
+      db.peopleOnMyMind(), db.allWishes(), db.notebooksOf('match'), db.notebooksOf('bottle'),
+    ]);
+    const unreadMatches = new Set(shared.filter(isUnread).map((n) => n.matchId));
+    setBottles({ total: atSea.length, fresh: atSea.filter(isUnread).length });
     const byRef = new Map(wishes.map((w) => [w.personRef, w]));
     const out: Row[] = [];
     for (const p of people) {
       const match = await db.matchForPerson(p.person.ref);
-      out.push({ person: p.person, count: p.count, wish: byRef.get(p.person.ref) ?? null, matched: !!match });
+      out.push({ person: p.person, count: p.count, wish: byRef.get(p.person.ref) ?? null, matched: !!match, newPages: !!match && unreadMatches.has(match.id) });
     }
     setRows(out);
     setActiveCount(wishes.filter(isLive).length);
@@ -41,6 +48,7 @@ export default function Home() {
     try {
       await loadLocal();
       await syncFromServer();
+      await syncNotebooks();
       await loadLocal();
     } catch {
       // Offline is fine: the diary works without the server.
@@ -97,6 +105,21 @@ export default function Home() {
                 </View>
               </Pressable>
             ))}
+            <Pressable onPress={() => router.push('/shore')} style={({ pressed }) => [styles.shore, pressed && { transform: [{ scale: 0.985 }] }]}>
+              <Sea height={112} level={0.5}>
+                <Bob style={{ position: 'absolute', right: 34, bottom: 18 }} tilt={18}>
+                  <BottleArt size={32} />
+                </Bob>
+              </Sea>
+              <View style={styles.shoreText} pointerEvents="none">
+                <Hand size={25}>{bottles.fresh > 0 ? 'something washed up!' : 'message in a bottle'}</Hand>
+                <Body style={{ fontSize: 13 }}>
+                  {bottles.fresh > 0
+                    ? `${bottles.fresh} ${bottles.fresh === 1 ? 'bottle is' : 'bottles are'} waiting on the shore`
+                    : bottles.total > 0 ? 'walk down to the shore' : 'write to a stranger across the sea'}
+                </Body>
+              </View>
+            </Pressable>
             {rows.length > 0 && <Hand size={22} style={{ color: colors.inkSoft, fontFamily: fonts.hand }}>on your mind</Hand>}
           </View>
         }
@@ -115,6 +138,7 @@ export default function Home() {
             wish={item.wish}
             count={item.count}
             matched={item.matched}
+            newPages={item.newPages}
             onPress={() => router.push(`/person/${item.person.ref}`)}
           />
         )}
@@ -141,6 +165,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.blush,
     ...shadow,
   },
-  empty: { alignItems: 'center', gap: 10, marginTop: 70, paddingHorizontal: 20 },
+  shore: { borderRadius: radius.m, overflow: 'hidden', ...shadow },
+  shoreText: { position: 'absolute', left: 18, top: 12 },
+  empty: { alignItems: 'center', gap: 10, marginTop: 46, paddingHorizontal: 20 },
   fabWrap: { position: 'absolute', bottom: 34, left: 0, right: 0, alignItems: 'center' },
 });

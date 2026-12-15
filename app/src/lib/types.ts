@@ -16,13 +16,31 @@ export type Stroke = {
   size: number; // relative to canvas width
 };
 
+// A photo, cut out and stuck on a page. x and y are its center; every length is divided by the page width.
+export type Sticker = {
+  id: string;
+  uri: string; // the picture itself, as a data: URI
+  x: number;
+  y: number;
+  w: number;
+  ratio: number; // height / width
+  rot: number; // radians
+};
+
+export type Page = {
+  id: string;
+  body: string;
+  strokes: Stroke[];
+  stickers: Sticker[];
+};
+
 export type Note = {
   id: string;
   personRef: string;
   style: string;
-  body: string;
-  strokes: Stroke[];
+  pages: Page[];
   wished: boolean; // did writing this note send or refresh a wish?
+  shared: boolean; // did you put it in the notebook you share with this person?
   createdAt: number;
 };
 
@@ -41,6 +59,27 @@ export type MatchRow = {
   personRef: string;
   matchedAt: string;
   seen: boolean;
+};
+
+// A notebook two people write in. Its pages are end-to-end encrypted on the way.
+export type Notebook = {
+  id: string;
+  kind: 'bottle' | 'match';
+  matchId: string | null;
+  entryCount: number;
+  readSeq: number;
+  lastMine: boolean;
+  ended: boolean;
+  peerKey: string | null;
+  updatedAt: string;
+};
+
+export type NotebookEntry = {
+  notebookId: string;
+  seq: number;
+  mine: boolean;
+  createdAt: string;
+  payload: string | null; // decrypted JSON; null if this phone can't open it
 };
 
 export function isLive(w: Wish | null | undefined): boolean {
