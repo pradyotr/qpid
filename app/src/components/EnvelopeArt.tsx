@@ -53,10 +53,10 @@ export function EnvelopeArt({ state, width = 96 }: { state: EnvelopeState; width
             {/* open flap, folded up behind the envelope */}
             <Path d="M7,22 L55.5,3.2 Q60,1.6 64.5,3.2 L113,22 Z" fill="url(#envFlap)" stroke={LINE} strokeWidth={1} strokeLinejoin="round" />
             {/* inside of the envelope */}
-            <Rect x="4" y="20" width="112" height="78" rx="9" fill="url(#envInside)" />
+            <Rect x="4" y="20" width="112" height="78" rx="9" fill="url(#envInside)" stroke={LINE} strokeWidth={1} />
             {/* the letter, peeking out */}
             <Rect x="17" y="9" width="86" height="64" rx="4" fill={colors.paper} stroke={LINE} strokeWidth={1} />
-            <Path d="M28,22 Q45,19 62,22 T92,21 M28,31 Q44,28 60,31 T84,30" fill="none" stroke="#C9B6A6" strokeWidth={1.6} strokeLinecap="round" />
+            <Path d="M27,18 H76 M27,26 H93 M33,34 H84" fill="none" stroke="#DCCDBF" strokeWidth={1.8} strokeLinecap="round" />
           </>
         )}
 
@@ -77,8 +77,12 @@ export function EnvelopeArt({ state, width = 96 }: { state: EnvelopeState; width
           </>
         )}
 
-        {/* outline */}
-        <Rect x="4" y="20" width="112" height="78" rx="9" fill="none" stroke={LINE} strokeWidth={1} />
+        {/* outline; when open, the top edge is behind the letter, so it isn't drawn again here */}
+        {sealed ? (
+          <Rect x="4" y="20" width="112" height="78" rx="9" fill="none" stroke={LINE} strokeWidth={1} />
+        ) : (
+          <Path d="M13,20 A9,9 0 0 0 4,29 V89 A9,9 0 0 0 13,98 H107 A9,9 0 0 0 116,89 V29 A9,9 0 0 0 107,20" fill="none" stroke={LINE} strokeWidth={1} />
+        )}
       </Svg>
 
       {sealed && (

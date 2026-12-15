@@ -46,7 +46,8 @@ export default function Write() {
     })();
   }, [ref]);
 
-  const canWish = !!person && !matched && !person.blocked && !capFull;
+  const hasNumber = !!person?.phones.length;
+  const canWish = hasNumber && !matched && !person.blocked && !capFull;
   const { empty } = letter;
 
   // The wax seal stamps down.
@@ -89,7 +90,9 @@ export default function Write() {
 
   if (!person || !letter.pages.length) return <View style={{ flex: 1, backgroundColor: colors.cream }} />;
 
-  const wishHint = matched
+  const wishHint = !hasNumber
+    ? "this one's for your diary. add their number on their page to send wishes."
+    : matched
     ? "you two already found each other. this one's for your diary."
     : person.blocked
       ? "you chose to never match with them. this one's for your diary."

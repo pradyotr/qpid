@@ -9,6 +9,8 @@ throw a "message in a bottle" to a random user. There is no live chat.
 ## Product decisions (made 2026-12-14)
 - **Phone numbers are the only identifier.** No Instagram, Facebook or X for now.
   Their APIs don't expose friend lists anyway.
+- **Name-only people:** you can write to just a name (`phones: []`). Everything works except wishes and blocks, until
+  you add a number (from contacts or typed). If that number already belongs to someone saved, the letters move to them.
 - **Wish cap: 3 active at once.** A wish = an intent on the server. Refreshing an
   active wish doesn't count against the cap.
 - **Match window:** 30 days by default. Each user can choose 7–90 days. Writing another

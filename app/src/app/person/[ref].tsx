@@ -124,6 +124,12 @@ export default function PersonScreen() {
                   </View>
                   <Pressable onPress={withdraw}><Body soft style={{ fontSize: 13 }}>take back my wish</Body></Pressable>
                 </>
+              ) : !person.phones.length ? (
+                <>
+                  <Hand size={24}>just for your diary 🤍</Hand>
+                  <Body soft>you only have a name here. add their number if you'd like to send a wish one day.</Body>
+                  <PillButton kind="soft" label="add their number" onPress={() => router.push({ pathname: '/pick', params: { addTo: person.ref } })} />
+                </>
               ) : (
                 <>
                   <Hand size={24}>{person.blocked ? 'just for your diary 🔒' : 'just for your diary 🤍'}</Hand>
@@ -140,13 +146,13 @@ export default function PersonScreen() {
           </View>
         }
         renderItem={({ item }) => <NotePreview note={item} name={person.name} onPress={() => router.push(`/note/${item.id}`)} onHold={() => confirmDelete(item, load)} />}
-        ListFooterComponent={
+        ListFooterComponent={!person.phones.length ? undefined : (
           <Pressable onPress={toggleBlock} style={{ alignItems: 'center', marginTop: 20 }}>
             <Body soft style={{ fontSize: 13 }}>
               {person.blocked ? 'allow matching with them again' : 'never match me with them'}
             </Body>
           </Pressable>
-        }
+        )}
       />
       <View style={styles.fab} pointerEvents="box-none">
         <PillButton label="✎  write another letter" onPress={() => router.push(`/write/${person.ref}`)} />

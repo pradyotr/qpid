@@ -3,7 +3,7 @@
 export type Person = {
   ref: string;
   name: string;
-  phones: string[]; // E.164
+  phones: string[]; // E.164. Empty for someone you only know by name: no wishes until you add a number
   createdAt: number;
   blocked: boolean;
 };

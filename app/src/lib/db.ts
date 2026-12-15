@@ -179,6 +179,51 @@ export async function ensurePerson(name: string, phones: string[]): Promise<Pers
   return person;
 }
 
+/** People saved by name only who have a letter or a draft. */
+export async function namedOnly(): Promise<Person[]> {
+  const db = await getDb();
+  return (await db.getAllAsync<PersonRow>(`
+    SELECT * FROM persons p WHERE phones = '[]'
+      AND (EXISTS (SELECT 1 FROM notes n WHERE n.person_ref = p.ref)
+        OR EXISTS (SELECT 1 FROM drafts d WHERE d.key = 'person:' || p.ref))
+    ORDER BY name COLLATE NOCASE`)).map(toPerson);
+}
+
+/** Finds the person saved under this name without a number, or saves a new one. */
+export async function ensureNamed(name: string): Promise<Person> {
+  const same = (await allPersons()).find((p) => !p.phones.length && p.name.toLowerCase() === name.toLowerCase());
+  return same ?? ensurePerson(name, []);
+}
+
+/** The other saved person who already has one of these numbers. */
+export async function ownerOf(phones: string[], exceptRef: string): Promise<Person | null> {
+  return (await allPersons()).find((p) => p.ref !== exceptRef && p.phones.some((ph) => phones.includes(ph))) ?? null;
+}
+
+/** Gives a number to someone saved by name only. */
+export async function setPhones(ref: string, phones: string[]) {
+  const db = await getDb();
+  await db.runAsync('UPDATE persons SET phones = ? WHERE ref = ?', JSON.stringify(phones.slice(0, 5)), ref);
+}
+
+/**
+ * Moves the letters and the draft of a name-only person to someone saved earlier, then forgets
+ * the name. `to` keeps its ref, because the server knows its wishes and matches by that ref.
+ */
+export async function mergeInto(from: string, to: string) {
+  const db = await getDb();
+  const [a, b] = [`person:${from}`, `person:${to}`];
+  await db.withTransactionAsync(async () => {
+    await db.runAsync('UPDATE notes SET person_ref = ? WHERE person_ref = ?', to, from);
+    const draft = await getDraft(a);
+    if (draft) {
+      await putDraft(b, [...((await getDraft(b)) ?? []), ...draft]);
+      await dropDraft(a);
+    }
+    await db.runAsync('DELETE FROM persons WHERE ref = ?', from);
+  });
+}
+
 export async function setBlocked(ref: string, blocked: boolean) {
   const db = await getDb();
   await db.runAsync('UPDATE persons SET blocked = ? WHERE ref = ?', blocked ? 1 : 0, ref);
