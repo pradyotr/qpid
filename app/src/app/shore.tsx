@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
-import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect } from 'expo-router';
 import * as db from '../lib/db';
 import { isMyTurn, isUnread, strangerName, syncNotebooks } from '../lib/notebooks';
@@ -11,7 +11,7 @@ import { colors, fonts, radius, shadow } from '../theme';
 
 /** Where bottles wash up. */
 export default function Shore() {
-  const insets = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
   const [bottles, setBottles] = useState<Notebook[] | null>(null);
   const [draft, setDraft] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -47,12 +47,13 @@ export default function Shore() {
 
   return (
     <View style={{ flex: 1, backgroundColor: sea.sand }}>
-      <Sea height={insets.top + 230} level={0.46}>
-        <Bob style={{ position: 'absolute', left: '22%', bottom: 34 }} tilt={-22}>
-          <BottleArt size={44} />
+      {/* The sea takes most of the page and washes up on a beach, where the list begins. */}
+      <Sea height={height * 0.6} level={0.62} shore>
+        <Bob style={{ position: 'absolute', left: '20%', bottom: height * 0.6 * 0.62 * 0.5 }} tilt={-22}>
+          <BottleArt size={58} />
         </Bob>
-        <Bob style={{ position: 'absolute', right: '17%', bottom: 58 }} tilt={18} delay={600}>
-          <BottleArt size={28} />
+        <Bob style={{ position: 'absolute', right: '16%', bottom: height * 0.6 * 0.62 * 0.7 }} tilt={18} delay={600}>
+          <BottleArt size={34} />
         </Bob>
       </Sea>
       <SafeAreaView edges={['top']} style={styles.top} pointerEvents="box-none">

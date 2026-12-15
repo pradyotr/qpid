@@ -92,8 +92,10 @@ function Wave({ width, height, lift, color, ms, back }: { width: number; height:
 }
 
 /** Sky, moon, stars and three rows of waves. `children` float between the waves. */
-export function Sea({ height, level = 0.5, children, style }: {
+export function Sea({ height, level = 0.5, children, style, shore }: {
   height: number;
+  /** Draws a sandy beach along the bottom, where the sea meets the page. */
+  shore?: boolean;
   /** How high the water stands, from 0 to 1. */
   level?: number;
   children?: ReactNode;
@@ -113,16 +115,95 @@ export function Sea({ height, level = 0.5, children, style }: {
         <Rect width={width} height={height} fill="url(#sky)" />
         <Circle cx={width * 0.8} cy={height * 0.24} r={Math.min(34, height * 0.13)} fill="#FFF6E6" />
         <Circle cx={width * 0.8} cy={height * 0.24} r={Math.min(46, height * 0.18)} fill="#FFF6E6" opacity={0.4} />
-        {[[0.12, 0.16], [0.3, 0.1], [0.46, 0.22], [0.62, 0.09], [0.22, 0.3], [0.92, 0.1]].map(([x, y], i) => (
+        {[[0.12, 0.16], [0.3, 0.1], [0.46, 0.22], [0.62, 0.09], [0.22, 0.3], [0.92, 0.1]].filter(([x, y]) => !shore || (height * y < height - water - 55 && !(x < 0.5 && y > 0.15))).map(([x, y], i) => (
           <G key={i} transform={`translate(${width * x} ${height * y}) scale(${i % 2 ? 0.8 : 1.15})`}>
             <Path d="M0,-5 Q0.8,-0.8 5,0 Q0.8,0.8 0,5 Q-0.8,0.8 -5,0 Q-0.8,-0.8 0,-5 Z" fill="#FFFFFF" />
           </G>
         ))}
+        {shore && <FarShore width={width} horizon={height - water} />}
       </Svg>
       <Wave width={width} height={water} lift={9} color={sea.far} ms={9000} back />
       <Wave width={width} height={water * 0.8} lift={11} color={sea.mid} ms={7000} />
       {children}
       <Wave width={width} height={water * 0.48} lift={10} color={sea.near} ms={5200} back />
+      {shore && <Beach width={width} height={Math.min(110, height * 0.2)} />}
+    </View>
+  );
+}
+
+/** The beach on the other side of the sea: a small island of sand on the left, with a coconut palm. */
+function FarShore({ width: w, horizon: y }: { width: number; horizon: number }) {
+  const land = `M0,${y - 44} C${w * 0.14},${y - 48} ${w * 0.28},${y - 34} ${w * 0.38},${y - 20} S${w * 0.48},${y + 2} ${w * 0.6},${y + 16} V${y + 20} H0 Z`;
+  return (
+    <G>
+      <Path d={land} fill="#EFD9BB" />
+      <Palm x={w * 0.34} y={y - 26} />
+    </G>
+  );
+}
+
+/** A small, leafy coconut palm, its trunk leaning a little. (x, y) is where it stands in the sand. */
+function Palm({ x, y }: { x: number; y: number }) {
+  const [tx, ty] = [9, -44]; // the crown, relative to the foot of the trunk
+  const leaf = (dx: number, dy: number, bend: number) => {
+    const mx = tx + dx / 2, my = ty + dy / 2 - bend;
+    // Out along one curve, back along a lower one, so each leaf droops.
+    return `M${tx},${ty} Q${mx},${my} ${tx + dx},${ty + dy} Q${mx - dy * 0.12},${my + bend * 0.5 + 10} ${tx},${ty} Z`;
+  };
+  // Back leaves are darker, front ones lighter: that gives the crown some depth.
+  const leaves: [number, number, number, string][] = [
+    [-26, 16, 11, '#6E9F7E'], [27, 17, 11, '#6E9F7E'], [-8, 20, 6, '#6E9F7E'],
+    [-27, 3, 10, '#7FAF8E'], [28, 4, 10, '#7FAF8E'], [12, 19, 7, '#7FAF8E'],
+    [-21, -9, 8, '#8FBE9C'], [22, -8, 8, '#8FBE9C'],
+    [-9, -16, 6, '#A3CDAF'], [10, -16, 6, '#A3CDAF'], [1, -19, 4, '#B2D6BC'],
+  ];
+  return (
+    <G transform={`translate(${x} ${y})`}>
+      <Path d={`M0,0 Q2,-24 ${tx},${ty}`} fill="none" stroke="#B88D63" strokeWidth={4} strokeLinecap="round" />
+      {[0.3, 0.55, 0.8].map((t) => (
+        <Path key={t} d={`M${tx * t * t - 2.5},${ty * t} h5`} stroke="#9C7350" strokeWidth={1} strokeLinecap="round" />
+      ))}
+      {leaves.map(([dx, dy, bend, fill], i) => <Path key={i} d={leaf(dx, dy, bend)} fill={fill} />)}
+      <Circle cx={tx - 2.5} cy={ty + 3.5} r={2.4} fill="#8A6444" />
+      <Circle cx={tx + 2.5} cy={ty + 4} r={2.4} fill="#9C7350" />
+      <Circle cx={tx} cy={ty + 6} r={2.2} fill="#7A5638" />
+    </G>
+  );
+}
+
+/** Wet sand where the waves run up, with a line of foam. It ends in the page's own sand colour. */
+function Beach({ width, height }: { width: number; height: number }) {
+  const t = useSharedValue(0);
+  useEffect(() => {
+    t.value = withRepeat(withTiming(1, { duration: 3200, easing: Easing.inOut(Easing.sin) }), -1, true);
+    return () => cancelAnimation(t);
+  }, [t]);
+  // The foam slides up the sand and back, like a wave washing in.
+  const wash = useAnimatedStyle(() => ({ transform: [{ translateY: -t.value * 7 }] }));
+  const foam = useAnimatedStyle(() => ({ opacity: 0.5 + t.value * 0.45 }));
+  const w = width, h = height;
+  const edge = `M0,${h * 0.62} C${w * 0.3},${h * 0.2} ${w * 0.62},${h * 0.5} ${w},${h * 0.12}`;
+  return (
+    <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: h }} pointerEvents="none">
+      <Animated.View style={[StyleSheet.absoluteFill, wash]}>
+        <Svg width={w} height={h + 8} style={StyleSheet.absoluteFill}>
+          <Path d={`${edge} V${h + 8} H0 Z`} fill="#EBD5B8" />
+        </Svg>
+        <Animated.View style={[StyleSheet.absoluteFill, foam]}>
+          <Svg width={w} height={h + 8}>
+            <Path d={edge} fill="none" stroke="#FFFFFF" strokeWidth={4} strokeLinecap="round" />
+          </Svg>
+        </Animated.View>
+      </Animated.View>
+      <Svg width={w} height={h} style={StyleSheet.absoluteFill}>
+        <Path
+          d={`M0,${h * 0.74} C${w * 0.3},${h * 0.34} ${w * 0.62},${h * 0.62} ${w},${h * 0.26} V${h} H0 Z`}
+          fill={sea.sand}
+        />
+        {[[0.18, 0.86], [0.34, 0.72], [0.55, 0.8], [0.71, 0.6], [0.86, 0.7], [0.44, 0.92]].map(([x, y], i) => (
+          <Circle key={i} cx={w * x} cy={h * y} r={i % 2 ? 1.6 : 2.2} fill="#D9BF9C" />
+        ))}
+      </Svg>
     </View>
   );
 }
