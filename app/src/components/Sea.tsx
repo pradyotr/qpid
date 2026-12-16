@@ -12,7 +12,6 @@ import Animated, {
 } from 'react-native-reanimated';
 import Svg, { Circle, Defs, G, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 import { colors } from '../theme';
-import { HEART_PATH } from './Heart';
 
 // A soft evening sea, in the same warm paper world as the rest of qpid.
 export const sea = {
@@ -25,6 +24,22 @@ export const sea = {
   sand: '#F6E7D2',
   glass: '#CDE7DC',
 };
+
+// A blob of wax, a little uneven at the edge, centred on (30, 73.5).
+const SEAL_PATH = (() => {
+  const r = [6.6, 6.1, 6.8, 6.3, 6.7, 6.0, 6.6, 6.2, 6.9, 6.2];
+  const pt = (i: number) => {
+    const a = (i / r.length) * Math.PI * 2;
+    return [30 + Math.cos(a) * r[i % r.length], 73.5 + Math.sin(a) * r[i % r.length]];
+  };
+  let d = `M${pt(0).join(',')}`;
+  for (let i = 1; i <= r.length; i++) {
+    const [x, y] = pt(i);
+    const [px, py] = pt(i - 0.5);
+    d += ` Q${px.toFixed(2)},${py.toFixed(2)} ${x.toFixed(2)},${y.toFixed(2)}`;
+  }
+  return `${d} Z`;
+})();
 
 /** A corked bottle with a rolled letter inside. Drawn in a 60x110 box, standing up. */
 export function BottleArt({ size = 60, letter = true, faded }: { size?: number; letter?: boolean; faded?: boolean }) {
@@ -39,9 +54,10 @@ export function BottleArt({ size = 60, letter = true, faded }: { size?: number; 
           <Rect x="20" y="56" width="20" height="37" rx="3.5" fill={colors.paper} stroke="#E6D7C8" strokeWidth={1} />
           <Path d="M23.5,62 H36 M23.5,66 H34 M23.5,82 H36 M23.5,86 H32" stroke="#D3C2B7" strokeWidth={1.2} strokeLinecap="round" />
           <Rect x="19" y="70" width="22" height="7" fill={colors.rose} />
-          <G transform="translate(18.6 62.2) scale(0.76)">
-            <Path d={HEART_PATH} fill={colors.wax} />
-          </G>
+          {/* A plain wax seal, not a heart: a bottle goes to a stranger. */}
+          <Path d={SEAL_PATH} fill={colors.wax} />
+          <Circle cx="30" cy="73.5" r="4.3" fill="none" stroke="#A8323B" strokeWidth={1.1} />
+          <Path d="M27.6,72.4 Q28.6,71 30.4,71.2" stroke="#E2707A" strokeWidth={1} strokeLinecap="round" fill="none" />
         </G>
       )}
       <Path d={body} fill="none" stroke="#8FBDB0" strokeWidth={1.6} strokeLinejoin="round" />
@@ -92,8 +108,12 @@ function Wave({ width, height, lift, color, ms, back }: { width: number; height:
 }
 
 /** Sky, moon, stars and three rows of waves. `children` float between the waves. */
-export function Sea({ height, level = 0.5, children, style, shore }: {
+export function Sea({ height, level = 0.5, children, style, shore, moonY, front = 0.48 }: {
   height: number;
+  /** Where the moon's centre stands, from the top. */
+  moonY?: number;
+  /** How high the nearest row of waves reaches, as a part of the water. */
+  front?: number;
   /** Draws a sandy beach along the bottom, where the sea meets the page. */
   shore?: boolean;
   /** How high the water stands, from 0 to 1. */
@@ -113,8 +133,8 @@ export function Sea({ height, level = 0.5, children, style, shore }: {
           </LinearGradient>
         </Defs>
         <Rect width={width} height={height} fill="url(#sky)" />
-        <Circle cx={width * 0.8} cy={height * 0.24} r={Math.min(34, height * 0.13)} fill="#FFF6E6" />
-        <Circle cx={width * 0.8} cy={height * 0.24} r={Math.min(46, height * 0.18)} fill="#FFF6E6" opacity={0.4} />
+        <Circle cx={width * 0.8} cy={moonY ?? height * 0.24} r={Math.min(34, height * 0.13)} fill="#FFF6E6" />
+        <Circle cx={width * 0.8} cy={moonY ?? height * 0.24} r={Math.min(46, height * 0.18)} fill="#FFF6E6" opacity={0.4} />
         {[[0.12, 0.16], [0.3, 0.1], [0.46, 0.22], [0.62, 0.09], [0.22, 0.3], [0.92, 0.1]].filter(([x, y]) => !shore || (height * y < height - water - 55 && !(x < 0.5 && y > 0.15))).map(([x, y], i) => (
           <G key={i} transform={`translate(${width * x} ${height * y}) scale(${i % 2 ? 0.8 : 1.15})`}>
             <Path d="M0,-5 Q0.8,-0.8 5,0 Q0.8,0.8 0,5 Q-0.8,0.8 -5,0 Q-0.8,-0.8 0,-5 Z" fill="#FFFFFF" />
@@ -125,7 +145,7 @@ export function Sea({ height, level = 0.5, children, style, shore }: {
       <Wave width={width} height={water} lift={9} color={sea.far} ms={9000} back />
       <Wave width={width} height={water * 0.8} lift={11} color={sea.mid} ms={7000} />
       {children}
-      <Wave width={width} height={water * 0.48} lift={10} color={sea.near} ms={5200} back />
+      <Wave width={width} height={water * front} lift={10} color={sea.near} ms={5200} back />
       {shore && <Beach width={width} height={Math.min(110, height * 0.2)} />}
     </View>
   );

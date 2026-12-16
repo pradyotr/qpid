@@ -366,6 +366,7 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 		notebook.ErrKeyChanged:      {http.StatusConflict, "key_changed"},
 		notebook.ErrBadEntry:        {http.StatusBadRequest, "bad_entry"},
 		notebook.ErrTooMany:         {http.StatusTooManyRequests, "rate_limited"},
+		notebook.ErrBottleAtSea:     {http.StatusConflict, "bottle_at_sea"},
 	}
 	for e, v := range table {
 		if errors.Is(err, e) {

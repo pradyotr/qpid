@@ -131,6 +131,50 @@ func TestBottleGoesBackAndForth(t *testing.T) {
 	}
 }
 
+func TestOneBottleAtSea(t *testing.T) {
+	s := setup(t)
+	a, b := newUser(t, s, 1), newUser(t, s, 2)
+	n, err := s.Draw(ctx, a)
+	want(t, err, nil)
+	n, err = s.Add(ctx, a, n.ID, entry(1, 2))
+	want(t, err, nil)
+	if !n.Thrown {
+		t.Fatal("a's own bottle is not marked as thrown")
+	}
+	if l, _ := s.List(ctx, b); len(l) != 1 || l[0].Thrown {
+		t.Fatalf("b sees the bottle as thrown by b: %+v", l)
+	}
+	var ref string
+	s.DB.QueryRow(ctx, "SELECT ref FROM outbox WHERE user_id = $1", b).Scan(&ref) //nolint:errcheck
+	if ref != n.ID {
+		t.Fatalf("push points at %q, want the notebook %q", ref, n.ID)
+	}
+
+	// While it is at sea, a can't throw another, even if it was drawn before.
+	_, err = s.Draw(ctx, a)
+	want(t, err, ErrBottleAtSea)
+	if _, err := s.DB.Exec(ctx, "INSERT INTO notebooks (kind, user_a, user_b) VALUES ('bottle', $1, $2)", a, b); err != nil {
+		t.Fatal(err)
+	}
+	var early string
+	s.DB.QueryRow(ctx, "SELECT id::text FROM notebooks WHERE user_a = $1 AND entry_count = 0", a).Scan(&early) //nolint:errcheck
+	_, err = s.Add(ctx, a, early, entry(1, 2))
+	want(t, err, ErrBottleAtSea)
+
+	// b's reply doesn't free it, and b can still throw one of their own.
+	_, err = s.Add(ctx, b, n.ID, entry(2, 1))
+	want(t, err, nil)
+	_, err = s.Draw(ctx, a)
+	want(t, err, ErrBottleAtSea)
+	_, err = s.Draw(ctx, b)
+	want(t, err, nil)
+
+	// Once it drifts away, a may throw again.
+	want(t, s.End(ctx, a, n.ID), nil)
+	_, err = s.Draw(ctx, a)
+	want(t, err, nil)
+}
+
 func TestChangedKeyIsRefused(t *testing.T) {
 	s := setup(t)
 	a, b := newUser(t, s, 1), newUser(t, s, 2)

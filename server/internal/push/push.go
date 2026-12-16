@@ -85,8 +85,17 @@ func (e ExpoSender) Send(ctx context.Context, tokens []string, msg Message) erro
 	return nil
 }
 
-// MessageFor returns the text for an outbox kind.
-func MessageFor(kind string) Message {
+// MessageFor returns the text for an outbox kind. ref, if set, is the id of the
+// notebook to open when the push is tapped.
+func MessageFor(kind, ref string) Message {
+	m := messageFor(kind)
+	if ref != "" {
+		m.Data["notebook"] = ref
+	}
+	return m
+}
+
+func messageFor(kind string) Message {
 	switch kind {
 	case "match":
 		return Message{
@@ -150,9 +159,10 @@ func (w *Worker) drain(ctx context.Context) error {
 		id     int64
 		userID string
 		kind   string
+		ref    string
 	}
 	rows, err := tx.Query(ctx, `
-		SELECT id, user_id::text, kind FROM outbox
+		SELECT id, user_id::text, kind, coalesce(ref, '') FROM outbox
 		WHERE sent_at IS NULL AND attempts < 5
 		ORDER BY id LIMIT 50 FOR UPDATE SKIP LOCKED`)
 	if err != nil {
@@ -160,7 +170,7 @@ func (w *Worker) drain(ctx context.Context) error {
 	}
 	items, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (item, error) {
 		var it item
-		err := r.Scan(&it.id, &it.userID, &it.kind)
+		err := r.Scan(&it.id, &it.userID, &it.kind, &it.ref)
 		return it, err
 	})
 	if err != nil || len(items) == 0 {
@@ -176,7 +186,7 @@ func (w *Worker) drain(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if sendErr := w.Sender.Send(ctx, tokens, MessageFor(it.kind)); sendErr != nil {
+		if sendErr := w.Sender.Send(ctx, tokens, MessageFor(it.kind, it.ref)); sendErr != nil {
 			if _, err := tx.Exec(ctx,
 				"UPDATE outbox SET attempts = attempts + 1, last_error = $2 WHERE id = $1",
 				it.id, sendErr.Error()); err != nil {

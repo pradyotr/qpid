@@ -42,6 +42,7 @@ var (
 	ErrKeyChanged  = errors.New("encryption keys changed, please try again")
 	ErrBadEntry    = errors.New("that page can't be sent")
 	ErrTooMany     = errors.New("that's a lot for one day, try again tomorrow")
+	ErrBottleAtSea = errors.New("your bottle is still out at sea")
 )
 
 var uuidRe = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
@@ -61,6 +62,7 @@ type Notebook struct {
 	ReadSeq    int       `json:"read_seq"`
 	LastMine   bool      `json:"last_mine"`
 	Ended      bool      `json:"ended"`
+	Thrown     bool      `json:"thrown"` // a bottle that I threw, not one that washed up for me
 	PeerKey    []byte    `json:"peer_key"` // base64 in JSON; null if they have no key
 	CreatedAt  time.Time `json:"created_at"`
 	UpdatedAt  time.Time `json:"updated_at"`
@@ -87,14 +89,14 @@ type NewEntry struct {
 const selectNotebook = `
 	SELECT n.id::text, n.kind, n.match_id::text, n.entry_count,
 	       CASE WHEN n.user_a = $1 THEN n.read_a ELSE n.read_b END,
-	       coalesce(n.last_author = $1, false), n.ended_at IS NOT NULL, k.public_key, n.created_at, n.updated_at
+	       coalesce(n.last_author = $1, false), n.ended_at IS NOT NULL, n.kind = 'bottle' AND n.user_a = $1, k.public_key, n.created_at, n.updated_at
 	FROM notebooks n
 	LEFT JOIN user_keys k ON k.purpose = n.kind
 		AND k.user_id = CASE WHEN n.user_a = $1 THEN n.user_b ELSE n.user_a END `
 
 func scanNotebook(r pgx.CollectableRow) (Notebook, error) {
 	var n Notebook
-	err := r.Scan(&n.ID, &n.Kind, &n.MatchID, &n.EntryCount, &n.ReadSeq, &n.LastMine, &n.Ended, &n.PeerKey, &n.CreatedAt, &n.UpdatedAt)
+	err := r.Scan(&n.ID, &n.Kind, &n.MatchID, &n.EntryCount, &n.ReadSeq, &n.LastMine, &n.Ended, &n.Thrown, &n.PeerKey, &n.CreatedAt, &n.UpdatedAt)
 	return n, err
 }
 
@@ -122,6 +124,9 @@ func (s *Service) Draw(ctx context.Context, userID string) (Notebook, error) {
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
 
+	if err := oneAtSea(ctx, tx, userID, ""); err != nil {
+		return Notebook{}, err
+	}
 	// Bottles that were drawn earlier but never thrown are of no use.
 	if _, err := tx.Exec(ctx,
 		"DELETE FROM notebooks WHERE user_a = $1 AND kind = 'bottle' AND entry_count = 0", userID); err != nil {
@@ -272,6 +277,11 @@ func (s *Service) Add(ctx context.Context, userID, id string, in NewEntry) (Note
 	if kind == KindBottle && lastMine {
 		return Notebook{}, ErrNotYourTurn
 	}
+	if kind == KindBottle && count == 0 {
+		if err := oneAtSea(ctx, tx, userID, id); err != nil {
+			return Notebook{}, err
+		}
+	}
 	var blocked bool
 	if err := tx.QueryRow(ctx, `
 		SELECT EXISTS (SELECT 1 FROM blocks b JOIN identities i ON i.id_hash = b.id_hash AND i.revoked_at IS NULL
@@ -314,13 +324,32 @@ func (s *Service) Add(ctx context.Context, userID, id string, in NewEntry) (Note
 	if kind == KindMatch {
 		outboxKind = "notebook"
 	}
-	if _, err := tx.Exec(ctx, "INSERT INTO outbox (user_id, kind) VALUES ($1, $2)", peer, outboxKind); err != nil {
+	if _, err := tx.Exec(ctx, "INSERT INTO outbox (user_id, kind, ref) VALUES ($1, $2, $3)", peer, outboxKind, id); err != nil {
 		return Notebook{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return Notebook{}, err
 	}
 	return s.get(ctx, userID, id)
+}
+
+// oneAtSea refuses a new bottle while one that I threw is still open. The other
+// person may write back or not: to throw again, I let the old one drift away first.
+// The lock puts two throws at the same moment in order. except is the bottle being thrown now.
+func oneAtSea(ctx context.Context, tx pgx.Tx, userID, except string) error {
+	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('bottle:' || $1, 0))", userID); err != nil {
+		return err
+	}
+	var atSea bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM notebooks
+		WHERE user_a = $1 AND kind = 'bottle' AND entry_count > 0 AND ended_at IS NULL AND id::text <> $2)`,
+		userID, except).Scan(&atSea); err != nil {
+		return err
+	}
+	if atSea {
+		return ErrBottleAtSea
+	}
+	return nil
 }
 
 // MarkRead records how far I have read.

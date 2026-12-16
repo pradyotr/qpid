@@ -201,7 +201,8 @@ const styles = StyleSheet.create({
   },
   row: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 11, paddingHorizontal: 8, borderRadius: radius.s },
   avatar: { width: 42, height: 42, borderRadius: 21, backgroundColor: colors.blush, alignItems: 'center', justifyContent: 'center' },
-  avatarText: { fontFamily: fonts.handBold, fontSize: 24, color: colors.wax },
+  // Caveat leans right past its own box: padding on both sides keeps it centred and whole.
+  avatarText: { fontFamily: fonts.handBold, fontSize: 24, color: colors.wax, paddingHorizontal: 5, textAlign: 'center' },
   name: { fontFamily: fonts.uiSemi, fontSize: 16, color: colors.ink },
   sub: { fontFamily: fonts.ui, fontSize: 13, color: colors.inkSoft },
 });

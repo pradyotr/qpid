@@ -8,6 +8,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useFonts, Caveat_400Regular, Caveat_700Bold } from '@expo-google-fonts/caveat';
 import { Nunito_400Regular, Nunito_600SemiBold, Nunito_800ExtraBold } from '@expo-google-fonts/nunito';
 import { SessionProvider, useSession } from '../lib/session';
+import { syncNotebooks } from '../lib/notebooks';
 import { syncFromServer } from '../lib/wishes';
 import { PhotoCutterProvider } from '../components/PhotoCutter';
 import { colors } from '../theme';
@@ -66,19 +67,29 @@ function Navigator() {
     if (ready) SplashScreen.hideAsync();
   }, [ready]);
 
-  // A tap on a "something lovely happened" push opens the newest unseen match.
+  // A tap on a push opens what it is about: the notebook with a new page, or the newest unseen match.
   // Notifications don't exist on web (used only to test in a browser). Platform never
   // changes at runtime, so calling the hook conditionally is safe.
   const response = Platform.OS === 'web' ? null : Notifications.useLastNotificationResponse();
   useEffect(() => {
     if (!signedIn || !response) return;
-    const type = response.notification.request.content.data?.type;
+    const data = response.notification.request.content.data ?? {};
+    const type = data.type;
+    // A new entry in a notebook (a bottle or a match's): open that notebook.
+    if ((type === 'bottle' || type === 'notebook') && typeof data.notebook === 'string') {
+      Notifications.clearLastNotificationResponse();
+      const id = data.notebook;
+      syncNotebooks()
+        .catch(() => {})
+        .then(() => router.push(`/notebook/${id}`));
+      return;
+    }
     if (type === 'bottle') {
       Notifications.clearLastNotificationResponse();
       router.push('/shore');
       return;
     }
-    if (type !== 'match') return; // a new notebook page shows on home
+    if (type !== 'match') return;
     Notifications.clearLastNotificationResponse();
     syncFromServer()
       .then((unseen) => {

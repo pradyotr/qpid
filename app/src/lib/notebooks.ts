@@ -26,11 +26,14 @@ const fromServer = (n: ServerNotebook): Notebook => ({
   readSeq: n.read_seq,
   lastMine: n.last_mine,
   ended: n.ended,
+  thrown: !!n.thrown,
   peerKey: n.peer_key,
   updatedAt: n.updated_at,
 });
 
 export const isUnread = (n: Notebook) => !n.lastMine && n.readSeq < n.entryCount;
+/** The one bottle of mine that is still out at sea. Only one may be open at a time. */
+export const atSea = (all: Notebook[]) => all.find((n) => n.kind === 'bottle' && n.thrown && !n.ended && n.entryCount > 0);
 export const isMyTurn = (n: Notebook) => !n.ended && (n.kind === 'match' || !n.lastMine);
 
 let keysSent = false;

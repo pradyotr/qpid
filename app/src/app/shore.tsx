@@ -1,9 +1,10 @@
-import { useCallback, useState } from 'react';
-import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import { Alert, FlatList, Pressable, RefreshControl, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect } from 'expo-router';
+import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withTiming } from 'react-native-reanimated';
 import * as db from '../lib/db';
-import { isMyTurn, isUnread, strangerName, syncNotebooks } from '../lib/notebooks';
+import { atSea, isMyTurn, isUnread, strangerName, syncNotebooks } from '../lib/notebooks';
 import type { Notebook } from '../lib/types';
 import { Bob, BottleArt, Sea, sea } from '../components/Sea';
 import { Body, Hand, PillButton } from '../components/ui';
@@ -44,17 +45,36 @@ export default function Shore() {
   );
 
   const fresh = bottles?.filter(isUnread).length ?? 0;
+  const empty = bottles?.length === 0;
+  const horizon = height * 0.3;
+  const seaHeight = height * (empty ? 0.8 : 0.62);
+  const out = bottles ? atSea(bottles) : undefined;
+
+  const throwNew = () => {
+    if (!out) {
+      router.push('/bottle/new');
+      return;
+    }
+    // One bottle at a time: the old one must drift away first.
+    Alert.alert('your bottle is still at sea', 'you can have one bottle out at a time. to throw a new one, let the old one drift away first.', [
+      { text: 'not now', style: 'cancel' },
+      { text: 'open my bottle', onPress: () => router.push(`/notebook/${out.id}`) },
+    ]);
+  };
 
   return (
     <View style={{ flex: 1, backgroundColor: sea.sand }}>
-      {/* The sea takes most of the page and washes up on a beach, where the list begins. */}
-      <Sea height={height * 0.6} level={0.62} shore>
-        <Bob style={{ position: 'absolute', left: '20%', bottom: height * 0.6 * 0.62 * 0.5 }} tilt={-22}>
-          <BottleArt size={58} />
+      {/* The sea washes up on a beach, where the list begins. With no bottles yet, the sea
+          is bigger and the words float in it. The horizon stays put, low enough to keep the
+          palm clear of the title, and the moon stays high. */}
+      <Sea height={seaHeight} level={1 - horizon / seaHeight} shore moonY={height * 0.144} front={empty ? 0.24 : 0.48}>
+        <Bob style={{ position: 'absolute', left: '46%', top: horizon - 28 }} tilt={-22}>
+          <BottleArt size={50} />
         </Bob>
-        <Bob style={{ position: 'absolute', right: '16%', bottom: height * 0.6 * 0.62 * 0.7 }} tilt={18} delay={600}>
-          <BottleArt size={34} />
+        <Bob style={{ position: 'absolute', right: '9%', top: horizon + 6 }} tilt={18} delay={600}>
+          <BottleArt size={30} />
         </Bob>
+        {empty && <UnderWater top={horizon + (seaHeight - horizon) * 0.27} water={seaHeight - horizon} />}
       </Sea>
       <SafeAreaView edges={['top']} style={styles.top} pointerEvents="box-none">
         <Pressable onPress={() => router.back()} hitSlop={12}>
@@ -75,25 +95,55 @@ export default function Shore() {
             </Hand>
           ) : undefined
         }
-        ListEmptyComponent={
-          bottles ? (
-            <View style={styles.empty}>
-              <Hand size={30} style={{ textAlign: 'center' }}>put a letter in a bottle</Hand>
-              <Body soft style={{ textAlign: 'center' }}>
-                throw it in, and the sea gives it to one random person, anywhere in the world. if they write back, the same
-                bottle returns to you.{'\n\n'}no names. not yours, not theirs.
-              </Body>
-            </View>
-          ) : undefined
-        }
         renderItem={({ item }) => <BottleRow bottle={item} onPress={() => router.push(`/notebook/${item.id}`)} />}
       />
 
       <View style={styles.fab} pointerEvents="box-none">
-        <PillButton label={draft ? '🍾  finish your bottle' : '🍾  throw a new bottle'} onPress={() => router.push('/bottle/new')} style={{ paddingHorizontal: 34 }} />
+        <PillButton label={draft ? '🍾  finish your bottle' : '🍾  throw a new bottle'} onPress={throwNew} style={{ paddingHorizontal: 34 }} />
       </View>
     </View>
   );
+}
+
+/** The words for an empty shore, under the water: they sway a little, and bubbles rise past them. */
+function UnderWater({ top, water }: { top: number; water: number }) {
+  const sway = useSharedValue(0);
+  useEffect(() => {
+    sway.value = withRepeat(withTiming(1, { duration: 3400, easing: Easing.inOut(Easing.sin) }), -1, true);
+    return () => cancelAnimation(sway);
+  }, [sway]);
+  const move = useAnimatedStyle(() => ({ transform: [{ translateX: sway.value * 4 - 2 }] }));
+  return (
+    <>
+      <Animated.View style={[styles.under, { top }, move]} pointerEvents="none">
+        <Text style={styles.underTitle}>put a letter in a bottle</Text>
+        <Text style={styles.underBody}>
+          throw it in, and the sea gives it to one random person, anywhere in the world. if they write back, the same bottle
+          returns to you.
+        </Text>
+        <Text style={[styles.underBody, { marginTop: 12 }]}>no names. not yours, not theirs.</Text>
+      </Animated.View>
+      {BUBBLES.map(([x, y, r, delay], i) => (
+        <Bubble key={i} left={`${x * 100}%`} top={top - water * 0.27 + water * y} size={r} delay={delay} />
+      ))}
+    </>
+  );
+}
+
+// [left, top as a part of the water, size, delay in ms]
+const BUBBLES: [number, number, number, number][] = [[0.12, 0.8, 9, 0], [0.86, 0.7, 6, 1400], [0.09, 0.55, 5, 2600], [0.92, 0.9, 8, 3300], [0.8, 0.45, 4, 700]];
+
+function Bubble({ left, top, size, delay }: { left: `${number}%`; top: number; size: number; delay: number }) {
+  const t = useSharedValue(0);
+  useEffect(() => {
+    t.value = withDelay(delay, withRepeat(withTiming(1, { duration: 5000, easing: Easing.linear }), -1));
+    return () => cancelAnimation(t);
+  }, [t, delay]);
+  const rise = useAnimatedStyle(() => ({
+    opacity: t.value < 0.15 ? (t.value / 0.15) * 0.8 : 0.8 * (1 - (t.value - 0.15) / 0.85),
+    transform: [{ translateY: -t.value * 150 }],
+  }));
+  return <Animated.View pointerEvents="none" style={[styles.bubble, { left, top, width: size, height: size, borderRadius: size / 2 }, rise]} />;
 }
 
 function BottleRow({ bottle, onPress }: { bottle: Notebook; onPress: () => void }) {
@@ -129,7 +179,10 @@ function BottleRow({ bottle, onPress }: { bottle: Notebook; onPress: () => void 
 
 const styles = StyleSheet.create({
   top: { position: 'absolute', left: 22, top: 8, gap: 2 },
-  empty: { alignItems: 'center', gap: 10, marginTop: 24, paddingHorizontal: 14 },
+  under: { position: 'absolute', left: 0, right: 0, paddingHorizontal: 34, alignItems: 'center' },
+  underTitle: { fontFamily: fonts.handBold, fontSize: 34, color: '#1F4D57', paddingRight: 5, marginBottom: 6, textAlign: 'center' },
+  underBody: { fontFamily: fonts.uiSemi, fontSize: 15, lineHeight: 22, color: '#24545E', textAlign: 'center' },
+  bubble: { position: 'absolute', borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.85)' },
   fab: { position: 'absolute', bottom: 34, left: 0, right: 0, alignItems: 'center' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: colors.paper, borderRadius: radius.m, padding: 14, ...shadow },
   rowNew: { backgroundColor: '#FFF1EE', borderWidth: 1.5, borderColor: colors.blush },

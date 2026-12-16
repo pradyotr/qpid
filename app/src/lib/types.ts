@@ -70,6 +70,8 @@ export type Notebook = {
   readSeq: number;
   lastMine: boolean;
   ended: boolean;
+  /** A bottle that I threw, not one that washed up for me. Missing on copies saved before it existed. */
+  thrown?: boolean;
   peerKey: string | null;
   updatedAt: string;
 };

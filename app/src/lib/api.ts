@@ -76,6 +76,7 @@ export type ServerNotebook = {
   read_seq: number;
   last_mine: boolean;
   ended: boolean;
+  thrown?: boolean;
   peer_key: string | null;
   created_at: string;
   updated_at: string;

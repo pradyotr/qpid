@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type Dispatch, type ReactNode, type SetStateAction } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { Alert, InputAccessoryView, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import * as Crypto from 'expo-crypto';
@@ -20,6 +20,9 @@ const GAP = 26; // between pages: room for the page number
 const THUMB = 46;
 
 type Input = ComponentRef<typeof TextInput>;
+
+/** The bar above the iPhone keyboard. A multiline field has no return key that closes it. */
+const KEYBOARD_BAR = 'qpid-keyboard-bar';
 type Undo = { page: string; strokes: Page['strokes']; stickers: Page['stickers'] };
 
 /**
@@ -245,6 +248,15 @@ export function Notebook({ pages, setPages, style, hello, mode, placeholder = 's
 
   return (
     <View style={{ flex: 1 }}>
+      {Platform.OS === 'ios' && (
+        <InputAccessoryView nativeID={KEYBOARD_BAR}>
+          <View style={styles.keyboardBar}>
+            <Pressable onPress={() => Keyboard.dismiss()} hitSlop={10}>
+              <Text style={styles.keyboardDone}>done</Text>
+            </Pressable>
+          </View>
+        </InputAccessoryView>
+      )}
       <View style={{ flex: 1 }}>
         <GestureDetector gesture={twoFingers}>
           <View style={{ flex: 1 }} collapsable={false}>
@@ -450,6 +462,7 @@ function EditPage({ page, width, style, hello, placeholder, mode, inputRef, onBo
       ) : (
         <TextInput
           ref={inputRef}
+          inputAccessoryViewID={KEYBOARD_BAR}
           value={page.body}
           multiline
           scrollEnabled={false}
@@ -570,6 +583,8 @@ export function ModeToggle({ mode, onChange }: { mode: EditMode; onChange: (m: E
 }
 
 const styles = StyleSheet.create({
+  keyboardBar: { flexDirection: 'row', justifyContent: 'flex-end', paddingHorizontal: 18, paddingVertical: 9, backgroundColor: colors.cream, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
+  keyboardDone: { fontFamily: fonts.uiBold, fontSize: 15, color: colors.wax },
   input: { flexGrow: 1, flexShrink: 0 },
   label: { fontFamily: fonts.hand, fontSize: 19, color: colors.inkSoft, marginLeft: 6, marginBottom: 4 },
   foot: { position: 'absolute', bottom: -20, left: 0, right: 0, alignItems: 'center' },

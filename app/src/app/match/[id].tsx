@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Alert, Linking, StyleSheet, Text, View } from 'react-native';
+import { Alert, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as Haptics from 'expo-haptics';
@@ -61,7 +61,6 @@ export default function MatchScreen() {
   };
 
   const first = person?.name.split(' ')[0] ?? 'them';
-  const digits = person?.phones[0]?.replace('+', '') ?? '';
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -80,15 +79,6 @@ export default function MatchScreen() {
 
       <Animated.View style={[{ gap: 10, padding: 22 }, textStyle]}>
         <PillButton label="📖  open your notebook" onPress={openNotebook} />
-        {!!digits && (
-          <>
-            <PillButton kind="soft" label="say hi on WhatsApp" onPress={() => Linking.openURL(`https://wa.me/${digits}`)} />
-            <View style={{ flexDirection: 'row', gap: 10 }}>
-              <PillButton kind="soft" label="message" style={{ flex: 1 }} onPress={() => Linking.openURL(`sms:${person!.phones[0]}`)} />
-              <PillButton kind="soft" label="call" style={{ flex: 1 }} onPress={() => Linking.openURL(`tel:${person!.phones[0]}`)} />
-            </View>
-          </>
-        )}
         <PillButton kind="ghost" label="maybe later" onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
       </Animated.View>
     </SafeAreaView>
