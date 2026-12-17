@@ -1,0 +1,4 @@
+# www goes to the short name. It needs a DNS record for www too.
+www.{$SITE_ADDRESS} {
+	redir https://{$SITE_ADDRESS}{uri} permanent
+}

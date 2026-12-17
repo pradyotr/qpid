@@ -1,5 +1,5 @@
-# The production server, for the published app. It has its own machine, database and pepper.
-# Settings come from .env next to this file (see .env.example). Guide: deploy/RELEASING.md
+# The production server: the website and its API on one machine, with its own database and secrets.
+# Settings come from .env next to this file (make-env.sh writes it). Guide: deploy/production/README.md
 name: qpid-production
 
 x-logging: &logging
@@ -10,11 +10,14 @@ services:
   db:
     image: postgres:17-alpine
     restart: unless-stopped
+    command: postgres -c shared_buffers=512MB -c effective_cache_size=1536MB -c max_connections=50
     environment:
       POSTGRES_USER: qpid
       POSTGRES_PASSWORD: ${DB_PASSWORD:?}
       POSTGRES_DB: qpid
     volumes: ["pgdata:/var/lib/postgresql/data"]
+    mem_limit: 1200m
+    shm_size: 128m
     logging: *logging
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U qpid"]
@@ -23,34 +26,68 @@ services:
       start_interval: 1s
 
   server:
-    image: qpid-server:${QPID_VERSION:?} # the released tag, so that going back is one edit
+    image: qpid-server:${QPID_VERSION:?} # so that going back to the last version is one edit
     pull_policy: never
     restart: unless-stopped
     depends_on:
       db: { condition: service_healthy }
     environment:
-      # Production refuses to start with open sign-in or with codes in the log, and it refuses bottles.
+      # Production refuses to start with test settings: open sign-in, codes in the log, or Cloudflare's test keys.
       QPID_ENV: production
       QPID_DATABASE_URL: postgres://qpid:${DB_PASSWORD:?}@db:5432/qpid?sslmode=disable
       QPID_PEPPERS: ${QPID_PEPPERS:?}
       QPID_AUTH: otp
-      QPID_SMS: ${QPID_SMS:?}
+      QPID_SMS: ${QPID_SMS:-off} # the website needs no phone sign-in
+      QPID_BOTTLES: ${QPID_BOTTLES:-on}
       QPID_PUSH: expo
       QPID_MAIL: resend
       QPID_MAIL_FROM: ${QPID_MAIL_FROM:?}
       QPID_RESEND_KEY: ${QPID_RESEND_KEY:?}
       QPID_TURNSTILE_SITE_KEY: ${QPID_TURNSTILE_SITE_KEY:?}
       QPID_TURNSTILE_SECRET: ${QPID_TURNSTILE_SECRET:?}
-      QPID_TRUST_PROXY: "true"
+      QPID_ADMIN_PASSWORD: ${QPID_ADMIN_PASSWORD:?}
+      QPID_TRUST_PROXY: "true" # only Caddy can reach this container
+      GOMEMLIMIT: 600MiB
+    mem_limit: 700m
     logging: *logging
 
-  caddy:
-    image: caddy:2-alpine
+  web:
+    image: qpid-web:${QPID_VERSION:?}
+    pull_policy: never
     restart: unless-stopped
     depends_on: [server]
-    command: caddy reverse-proxy --from ${QPID_DOMAIN:?} --to server:8080
-    ports: ["80:80", "443:443"]
-    volumes: ["caddy:/data"]
+    environment:
+      SITE_ADDRESS: ${QPID_DOMAIN:?}
+      GOMEMLIMIT: 900MiB
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes:
+      - caddy:/data # the HTTPS certificates
+      - ./www.caddy:/etc/caddy/extra/www.caddy:ro
+    mem_limit: 1g
+    logging: *logging
+
+  backup:
+    image: qpid-backup:${QPID_VERSION:?}
+    pull_policy: never
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      PGHOST: db
+      PGUSER: qpid
+      PGDATABASE: qpid
+      PGPASSWORD: ${DB_PASSWORD:?}
+      BACKUP_PUBLIC_KEY: ${BACKUP_PUBLIC_KEY:?}
+      # A copy in another place: Cloudflare R2. Without these, backups are only on this machine.
+      RCLONE_CONFIG_OFFSITE_TYPE: s3
+      RCLONE_CONFIG_OFFSITE_PROVIDER: Cloudflare
+      RCLONE_CONFIG_OFFSITE_NO_CHECK_BUCKET: "true"
+      RCLONE_CONFIG_OFFSITE_ENDPOINT: ${R2_ENDPOINT:-}
+      RCLONE_CONFIG_OFFSITE_ACCESS_KEY_ID: ${R2_KEY_ID:-}
+      RCLONE_CONFIG_OFFSITE_SECRET_ACCESS_KEY: ${R2_SECRET:-}
+      OFFSITE: ${R2_BUCKET:+offsite:${R2_BUCKET}}
+    volumes: ["./backups:/backups"]
+    mem_limit: 256m
     logging: *logging
 
 volumes:

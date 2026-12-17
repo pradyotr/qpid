@@ -28,16 +28,12 @@ then merge the branch back into `main`.
 
 ## Deploy the production server
 
-On the server, in `~/qpid`: `docker-compose.yml` from `deploy/production/`, and `.env` made from `.env.example`.
-
-1. Build from the tag: `docker build --platform linux/amd64 -t qpid-server:v1.0.0 server`
-2. Copy: `docker save qpid-server:v1.0.0 | gzip | <ssh to the server> 'gunzip | sudo docker load'`
-3. Back up: `sudo docker compose exec -T db pg_dump -U qpid qpid </dev/null | gzip > backup-$(date +%F).sql.gz`
-4. Set `QPID_VERSION` in `.env`, then `sudo docker compose up -d`.
+See `deploy/production/README.md`. The website and the app share this server.
 
 ## One-time setup
 
-- [ ] **OTP provider**, added to `server/cmd/qpid/main.go`. Until then the production server refuses to start.
+- [ ] **OTP provider**, added to `server/cmd/qpid/main.go`. Until then `QPID_SMS=off`, and nobody can sign in by phone.
+- [ ] **Bottles:** the store app must not send bottle keys while it has no bottle screens, or bottles go to people who can't open them.
 - [ ] **Production server** with a domain that points to it, and ports 80 and 443 open.
 - [ ] **Server address:** `gh variable set STORE_API_URL --env store-build --body https://<domain>`
 - [ ] **Upload key.** Keep `upload.p12` and its password in a password manager, not in the repo (`*.p12` is ignored).

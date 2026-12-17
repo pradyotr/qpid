@@ -1,0 +1,7 @@
+# These run on Linux, also when they are copied from Windows.
+*.sh text eol=lf
+*.yml text eol=lf
+*.caddy text eol=lf
+Caddyfile text eol=lf
+Dockerfile text eol=lf
+.env.example text eol=lf

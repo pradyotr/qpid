@@ -67,7 +67,8 @@ const sections: Section[] = [
     title: 'Companies that help us',
     body: [
       [
-        `Our server and its backups are at ${HOSTING}.`,
+        `Our server is at ${HOSTING}.`,
+        'Cloudflare also keeps a copy of our backups. They are locked, and Cloudflare can\'t open them.',
         'Cloudflare Turnstile checks that you are a person when you make an account, or after several wrong passwords. Cloudflare then gets your network address and details about your browser. It also uses them to improve its check. See cloudflare.com/turnstile-privacy-policy.',
         'Resend delivers the email with your code, if you verify an email. It gets your address and the email.',
       ],

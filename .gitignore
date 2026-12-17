@@ -17,3 +17,6 @@ app/android/
 server/qpid
 app/build/
 builds/
+deploy/production/website.env
+deploy/production/backup-secret-key.txt
+deploy/production/backups/

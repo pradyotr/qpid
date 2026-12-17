@@ -2,12 +2,13 @@
 import { useEffect } from 'react';
 import { StyleSheet, View, useWindowDimensions } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { Stack, usePathname } from 'expo-router';
+import { Stack, usePathname, type ErrorBoundaryProps } from 'expo-router';
 import { useFonts } from 'expo-font';
 import { Caveat_400Regular, Caveat_700Bold } from '@expo-google-fonts/caveat';
 import { Nunito_400Regular, Nunito_600SemiBold, Nunito_800ExtraBold } from '@expo-google-fonts/nunito';
 import { Toasts } from '../components/Notices';
 import { PhotoCutterProvider } from '../components/PhotoCutter';
+import { Body, Hand, PillButton } from '../components/ui';
 import { AlertHost } from '../lib/alert';
 import { goLive } from '../lib/live';
 import { Pane } from '../lib/pane';
@@ -17,6 +18,18 @@ import Letters from '../screens/Home';
 import { colors } from '../theme';
 
 export const unstable_settings = { anchor: 'welcome/index' };
+
+/** Shown instead of a blank page when drawing a screen fails. */
+export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
+  useEffect(() => console.error(error), [error]);
+  return (
+    <View style={styles.oops}>
+      <Hand size={40} style={{ textAlign: 'center' }}>qpid tripped over something</Hand>
+      <Body style={{ textAlign: 'center' }}>your letters are safe. try again, or reload the page.</Body>
+      <PillButton label="try again" onPress={retry} />
+    </View>
+  );
+}
 
 export default function RootLayout() {
   return (
@@ -88,5 +101,6 @@ function Navigator() {
 }
 
 const styles = StyleSheet.create({
+  oops: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16, padding: 24, backgroundColor: colors.cream },
   side: { width: SIDE_BAR, borderRightWidth: 1, borderRightColor: colors.line },
 });

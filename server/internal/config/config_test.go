@@ -12,6 +12,7 @@ func TestProductionRefusesTestSettings(t *testing.T) {
 		{"production", "open", "provider", "real", false},
 		{"production", "otp", "log", "real", false},
 		{"production", "otp", "provider", "real", true},
+		{"production", "otp", "off", "real", true},
 		{"production", "otp", "provider", "", false},
 		{"production", "otp", "provider", "1x0000000000000000000000000000000AA", false}, // the test key
 		{"prod", "otp", "provider", "real", false},

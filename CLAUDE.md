@@ -67,7 +67,7 @@ The website ships before the store app. It uses the same Expo code (react-native
   wishes or "who wrote to you".
 - **Web code:** `*.web.ts(x)` files replace their neighbours. Both must have the same ending, or Metro picks the wrong one.
   Screens in `src/app/*.web.tsx`, `join.tsx` and `login.tsx` are only in builds with `QPID_WEB=1`. Screens take their width from `usePane`. In screens that the website uses, `Alert` comes from `lib/alert`.
-- Order: accounts, live bottles, moderation, guest web UI, profiles, letters, search, sync, bot check, bans, email, terms and privacy policy (all done) → production server → launch. Instagram later, by a code in a DM.
+- Order: accounts, live bottles, moderation, guest web UI, profiles, letters, search, sync, bot check, bans, email, terms and privacy policy, production setup (all done) → buy the domain and the server → launch. Instagram later, by a code in a DM.
 
 ## Notebooks (decided 2026-12-15)
 - A letter is a list of pages (`Page`: body, strokes, stickers). Positions are divided by the page width.
@@ -114,7 +114,7 @@ The website ships before the store app. It uses the same Expo code (react-native
   features only). Never fork the code. Release steps and one-time setup: `deploy/RELEASING.md`.
 - App: `EXPO_PUBLIC_VARIANT` = `lab` (default) or `store`. `app/app.config.js` holds the differences, `app.json` what they share.
   In code use `LAB` and the feature flags from `app/src/lib/variant.ts`. Unapproved screens are also cut out in `metro.config.js`.
-- Server: `QPID_ENV` = `production` (default) or `lab`. Production refuses open sign-in, `QPID_SMS=log` and bottles.
+- Server: `QPID_ENV` = `production` (default) or `lab`. Production refuses open sign-in, codes in the log and test keys. Bottles need `QPID_BOTTLES=on`.
 - Work on a short branch and merge into `main` when `ci` passes. `main` builds lab. A tag like `v1.0.0` builds the store app.
 - Deploy the server before the app, and keep it working with older app versions.
 
@@ -131,7 +131,8 @@ The website ships before the store app. It uses the same Expo code (react-native
 
 ## Deployment
 - The lab backend runs on the Ancient app's Google Cloud VM, behind its Caddy, under a secret URL path. See `deploy/README.md`.
-- Production gets its own server, database and pepper: `deploy/production/`. Not deployed yet.
+- Production gets its own server, database and pepper: `deploy/production/README.md`. One command deploys, and backs up first. Not deployed yet.
+  `QPID_SMS=off` (no phone sign-in) and `QPID_BOTTLES=on` there.
 - CI artifacts are encrypted, because they contain the address. `bash scripts/get-builds.sh` downloads the newest
   builds and opens them into `builds/`. It reads `QPID_BUILD_PASSWORD` from the gitignored `.env.local`.
 - The GitHub repo is public: never commit the full server address while `QPID_AUTH=open`.

@@ -16,7 +16,8 @@ type Config struct {
 	Peppers         string // QPID_PEPPERS, "1:BASE64[,2:BASE64]". Production: load from KMS.
 	PepperCurrent   int    // QPID_PEPPER_CURRENT, default 1
 	Auth            string // QPID_AUTH: "otp" (default) or "open" (lab only: phone number, no code)
-	SMS             string // QPID_SMS: "log" (lab only) — real providers to come
+	SMS             string // QPID_SMS: "log" (lab only) or "off" (nobody signs in by phone). A real provider comes with the app
+	Bottles         bool   // QPID_BOTTLES: "on" allows messages in a bottle in production. The lab always has them
 	Push            string // QPID_PUSH: "log" or "expo"
 	AdminPassword   string // QPID_ADMIN_PASSWORD: opens /admin. Empty turns that page off
 	Mail            string // QPID_MAIL: "log" (lab only) or "resend"
@@ -55,8 +56,9 @@ func Load() (Config, error) {
 	// Production is the default, so that a server with a missing setting stops instead of running open.
 	switch v := env("QPID_ENV", "production"); v {
 	case "lab":
-		c.Lab = true
+		c.Lab, c.Bottles = true, true
 	case "production":
+		c.Bottles = os.Getenv("QPID_BOTTLES") == "on"
 		if c.Auth != "otp" {
 			return c, errors.New(`QPID_AUTH must be "otp" in production. For a test server, set QPID_ENV=lab`)
 		}

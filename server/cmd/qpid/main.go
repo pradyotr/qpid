@@ -63,6 +63,8 @@ func run() error {
 	case "log":
 		slog.Warn("QPID_SMS=log: OTP codes are written to the log. Development only.")
 		sms = auth.LogSMS{}
+	case "off":
+		// The website only: sms stays nil, and the phone routes don't exist.
 	default:
 		return errors.New("QPID_SMS: unknown provider " + cfg.SMS)
 	}
@@ -84,7 +86,7 @@ func run() error {
 
 	accounts := &auth.Service{DB: pool, Keys: keys, SMS: sms, Mail: mail, Limiter: limiter}
 	hub := live.New()
-	books := &notebook.Service{DB: pool, Keys: keys, Limiter: limiter, NoBottles: !cfg.Lab, Live: hub}
+	books := &notebook.Service{DB: pool, Keys: keys, Limiter: limiter, NoBottles: !cfg.Bottles, Live: hub}
 	hub.OnChange = func(userID string, here bool) {
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()

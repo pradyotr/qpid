@@ -62,8 +62,10 @@ func (s *Server) Routes() http.Handler {
 	if s.OpenAuth {
 		mux.HandleFunc("POST /v1/auth/open", s.openLogin)
 	}
-	mux.HandleFunc("POST /v1/auth/otp/start", s.otpStart)
-	mux.HandleFunc("POST /v1/auth/otp/verify", s.otpVerify)
+	if s.Auth.SMS != nil {
+		mux.HandleFunc("POST /v1/auth/otp/start", s.otpStart)
+		mux.HandleFunc("POST /v1/auth/otp/verify", s.otpVerify)
+	}
 	s.accountRoutes(mux)
 	mux.Handle("POST /v1/auth/logout", s.authed(s.logout))
 
