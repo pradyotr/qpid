@@ -17,7 +17,8 @@ qpid shares the e2-micro VM `ancient-replay-viewer` (us-west1-b, 1 GB of memory)
 ## Update it
 
 1. Build: `docker build --platform linux/amd64 -t qpid-server:latest server` and
-   `docker build --platform linux/amd64 -t qpid-web:latest -f app/web/Dockerfile app`
+   `docker build --platform linux/amd64 -t qpid-web:latest -f app/web/Dockerfile --build-arg UPI_ID=... --build-arg UPI_NAME=... app`
+   (the values are in the ignored `.env`; without them the tip card is hidden)
 2. Copy: `docker save qpid-server:latest qpid-web:latest | gzip | <ssh to the VM> 'gunzip | sudo docker load'`
 3. If `docker-compose.yml` changed, copy it to `~/qpid/` too. It must contain `QPID_ENV: lab`.
 4. On the VM, in `~/qpid`: back up with `sudo docker compose exec -T db pg_dump -U qpid qpid </dev/null | gzip > backup-$(date +%F-%H%M).sql.gz`,

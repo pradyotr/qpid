@@ -17,7 +17,7 @@ args=()
 while IFS='=' read -r k v; do
   v="${v%$'\r'}"
   [[ "$k" =~ ^[A-Z_]+$ ]] || continue
-  if [[ -z "$v" && "$k" != TIP_* ]]; then echo "$k is empty in website.env. The legal pages need it."; exit 1; fi
+  if [[ -z "$v" && "$k" != TIP_* && "$k" != UPI_* ]]; then echo "$k is empty in website.env. The legal pages need it."; exit 1; fi
   args+=(--build-arg "$k=$v")
 done < website.env
 [ -n "$(setting R2_BUCKET)" ] || echo "WARNING: R2_BUCKET is empty, so backups stay on the server only."

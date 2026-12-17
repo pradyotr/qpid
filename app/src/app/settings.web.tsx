@@ -6,6 +6,7 @@ import { api, ApiError, type Me } from '../lib/api';
 import { useMe, useSession } from '../lib/session.web';
 import { onSyncState, push, type SyncState } from '../lib/vault.web';
 import { Avatar, Field, FormPage, Link, RecoveryCode } from '../components/Form';
+import { Tips } from '../components/Tips';
 import { Body, Card, Hand, PillButton } from '../components/ui';
 import { colors, fonts, radius } from '../theme';
 
@@ -213,25 +214,6 @@ function Wishes({ me }: { me: Me }) {
         </>
       )}
       {!!error && <Body style={{ color: colors.wax }}>{error}</Body>}
-    </Card>
-  );
-}
-
-// Pages where people can leave a tip. They are set when the website is built, and the card is hidden without them.
-const TIPS = [
-  { label: 'tip with UPI (India)', url: process.env.EXPO_PUBLIC_TIP_URL_INDIA },
-  { label: 'tip from anywhere else', url: process.env.EXPO_PUBLIC_TIP_URL_WORLD },
-].filter((t) => t.url?.startsWith('https://'));
-
-function Tips() {
-  if (!TIPS.length) return null;
-  return (
-    <Card style={{ gap: 10 }}>
-      <Text style={styles.label}>keep qpid afloat</Text>
-      <Body>qpid is free, without ads. if it brought you something good, you can help to pay for the server.</Body>
-      {TIPS.map((t) => (
-        <Link key={t.label} label={t.label} onPress={() => window.open(t.url, '_blank', 'noopener')} />
-      ))}
     </Card>
   );
 }

@@ -45,6 +45,8 @@ services:
     build:
       context: ./app
       dockerfile: web/Dockerfile
+      # From the ignored .env next to this file. Tips stay hidden without them.
+      args: { UPI_ID: "${UPI_ID:-}", UPI_NAME: "${UPI_NAME:-}" }
     depends_on: [server]
     ports: ["8090:80"]
 

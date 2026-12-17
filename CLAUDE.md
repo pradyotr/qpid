@@ -63,7 +63,8 @@ The website ships before the store app. It uses the same Expo code (react-native
 - **Legal pages:** `app/src/app/terms.tsx` and `privacy.tsx`. They must stay true: change them when the server stores, logs or sends
   something new. No network address is stored, only `auth.NetKey`. They promise: an answer in 24 hours and a solution in 7 days,
   backups gone after 14 days, 30 days' notice before closing.
-- **Money:** free, no ads. Planned: tips (`TIP_URL_INDIA`, `TIP_URL_WORLD` build args), style packs, later a subscription. Never sell
+- **Money:** free, no ads. Tips: `components/Tips.tsx`, with the build args `UPI_ID`, `UPI_NAME` and `TIP_URL_WORLD`
+  (Razorpay refuses social sites). Keep the UPI ID out of git. Planned: style packs, later a subscription. Never sell
   wishes or "who wrote to you".
 - **Web code:** `*.web.ts(x)` files replace their neighbours. Both must have the same ending, or Metro picks the wrong one.
   Screens in `src/app/*.web.tsx`, `join.tsx` and `login.tsx` are only in builds with `QPID_WEB=1`. Screens take their width from `usePane`. In screens that the website uses, `Alert` comes from `lib/alert`.

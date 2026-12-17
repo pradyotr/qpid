@@ -29,6 +29,7 @@
     "hash-wasm": "^4.13.0",
     "libphonenumber-js": "^1.13.18",
     "perfect-freehand": "^1.2.3",
+    "qrcode-generator": "^2.0.4",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.2",

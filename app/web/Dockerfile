@@ -5,10 +5,11 @@ COPY package.json package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci --legacy-peer-deps --no-audit --no-fund --fetch-retries=6 --fetch-timeout=120000
 COPY . .
 # The website talks to its own address, so it needs no EXPO_PUBLIC_API_URL.
-# The tip links are optional: docker build --build-arg TIP_URL_WORLD=https://...
-ARG TIP_URL_INDIA=""
+# Tips are optional: a UPI ID with the name on the account, and a page for people outside India.
+ARG UPI_ID=""
+ARG UPI_NAME=""
 ARG TIP_URL_WORLD=""
-ENV EXPO_PUBLIC_TIP_URL_INDIA=$TIP_URL_INDIA EXPO_PUBLIC_TIP_URL_WORLD=$TIP_URL_WORLD
+ENV EXPO_PUBLIC_UPI_ID=$UPI_ID EXPO_PUBLIC_UPI_NAME=$UPI_NAME EXPO_PUBLIC_TIP_URL_WORLD=$TIP_URL_WORLD
 # Who runs the website, for the legal pages. They show a warning without these.
 ARG OPERATOR=""
 ARG CONTACT_EMAIL=""
