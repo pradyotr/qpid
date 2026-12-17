@@ -218,6 +218,13 @@ export const getMatch = (id: string) => get<MatchRow>('matches', id);
 export async function allMatches(): Promise<MatchRow[]> {
   return (await all<MatchRow>('matches')).sort((a, b) => Date.parse(b.matchedAt) - Date.parse(a.matchedAt));
 }
+/** Forgets a match that ended. Its notebook goes with the next sync, so the letters in it are no longer shared. */
+export async function dropMatch(id: string) {
+  const m = await getMatch(id);
+  if (!m) return;
+  for (const n of await notesFor(m.personRef)) if (n.shared) await edit(n.id, { shared: false });
+  await del('matches', id);
+}
 export const matchForPerson = async (personRef: string) => (await allMatches()).find((m) => m.personRef === personRef) ?? null;
 export const unseenMatches = async () => (await allMatches()).filter((m) => !m.seen);
 export async function markMatchSeenLocal(id: string) {

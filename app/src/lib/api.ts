@@ -127,6 +127,8 @@ export const api = {
   putPicture: (jpeg: Blob) => call<Me>('PUT', '/v1/me/picture', jpeg),
   removePicture: () => call<Me>('DELETE', '/v1/me/picture'),
   searchProfiles: (q: string) => call<{ profiles: FoundProfile[] }>('GET', `/v1/profiles?q=${encodeURIComponent(q)}`),
+  /** Profiles as they are now, for people you saved. */
+  lookProfiles: (ids: string[]) => call<{ profiles: FoundProfile[] }>('POST', '/v1/profiles/look', { ids }),
   reportProfile: (id: string, reason: string) => call<void>('POST', `/v1/profiles/${id}/report`, { reason }),
 
   /** Locked letters. A null box deletes one. */
@@ -151,6 +153,7 @@ export const api = {
   listWishes: () => call<{ wishes: ServerWish[] }>('GET', '/v1/wishes'),
 
   listMatches: () => call<{ matches: ServerMatch[] }>('GET', '/v1/matches'),
+  unmatch: (id: string) => call<void>('DELETE', `/v1/matches/${id}`),
   markSeen: (id: string) => call<void>('POST', `/v1/matches/${id}/seen`),
 
   block: (p: Person) => call<void>('POST', '/v1/blocks', target(p)),

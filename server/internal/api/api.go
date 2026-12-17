@@ -74,6 +74,7 @@ func (s *Server) Routes() http.Handler {
 
 	mux.Handle("GET /v1/matches", s.authed(s.listMatches))
 	mux.Handle("POST /v1/matches/{id}/seen", s.authed(s.markSeen))
+	mux.Handle("DELETE /v1/matches/{id}", s.authed(s.unmatch))
 
 	mux.Handle("POST /v1/blocks", s.authed(s.block))
 	mux.Handle("POST /v1/blocks/remove", s.authed(s.unblock))
@@ -268,6 +269,10 @@ func (s *Server) markSeen(w http.ResponseWriter, r *http.Request, userID string)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) unmatch(w http.ResponseWriter, r *http.Request, userID string) {
+	s.done(w, s.Matching.Unmatch(r.Context(), userID, r.PathValue("id")))
 }
 
 // ---------- blocks ----------

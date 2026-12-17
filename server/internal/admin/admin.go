@@ -1,4 +1,5 @@
-// Package admin is a small page for people who look after qpid. It shows reported bottles and profiles.
+// Package admin is a small page for people who look after qpid. It shows reports and accounts. It can't show
+// letters, wishes or matches.
 package admin
 
 import (
@@ -12,6 +13,7 @@ import (
 	"html/template"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -39,6 +41,8 @@ func (a *Admin) Routes(mux *http.ServeMux) {
 		return
 	}
 	mux.Handle("GET /admin", a.guard(a.list))
+	mux.Handle("GET /admin/people", a.guard(a.people))
+	mux.Handle("POST /admin/people/{id}", a.guard(a.changePerson))
 	mux.Handle("POST /admin/reports/{id}", a.guard(a.close))
 	mux.Handle("POST /admin/profiles/{id}", a.guard(a.closeProfile))
 }
@@ -117,10 +121,111 @@ func (a *Admin) list(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "something went wrong", http.StatusInternalServerError)
 		return
 	}
+	a.show(w, r, "reports", map[string]any{"Bottles": reports, "Profiles": profiles})
+}
+
+// show renders a page, with the numbers at the top.
+func (a *Admin) show(w http.ResponseWriter, r *http.Request, page string, data map[string]any) {
+	var n struct{ Profiles, Guests, Today, Reports, Banned int }
+	if err := a.DB.QueryRow(r.Context(), `
+		SELECT (SELECT count(*) FROM users u WHERE EXISTS (SELECT 1 FROM profiles p WHERE p.user_id = u.id)),
+		       (SELECT count(*) FROM users u WHERE NOT EXISTS (SELECT 1 FROM profiles p WHERE p.user_id = u.id)),
+		       (SELECT count(DISTINCT user_id) FROM sessions WHERE last_used_at > now() - interval '1 day'),
+		       (SELECT count(*) FROM notebook_reports WHERE closed_at IS NULL) + (SELECT count(*) FROM profile_reports WHERE closed_at IS NULL),
+		       (SELECT count(*) FROM users WHERE banned_at IS NOT NULL)`).
+		Scan(&n.Profiles, &n.Guests, &n.Today, &n.Reports, &n.Banned); err != nil {
+		a.oops(w, err)
+		return
+	}
+	data["Page"], data["N"], data["Here"] = page, n, len(a.Live.Everyone())
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := view.Execute(w, map[string]any{"Bottles": reports, "Profiles": profiles}); err != nil {
+	if err := view.Execute(w, data); err != nil {
 		slog.Error("admin page", "err", err)
 	}
+}
+
+func (a *Admin) oops(w http.ResponseWriter, err error) {
+	slog.Error("admin", "err", err)
+	http.Error(w, "something went wrong", http.StatusInternalServerError)
+}
+
+type person struct {
+	ID, Name, Username, Bio string
+	Picture                 *string
+	Joined                  time.Time
+	Seen                    *time.Time
+	Reported                int
+	Guest, Banned, Here     bool
+}
+
+// people lists accounts. Guests appear only when they are banned: there is nothing to know about the others.
+func (a *Admin) people(w http.ResponseWriter, r *http.Request) {
+	q, show := strings.TrimSpace(r.URL.Query().Get("q")), r.URL.Query().Get("show")
+	like := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(strings.TrimPrefix(q, "@"))
+	rows, err := a.DB.Query(r.Context(), `
+		SELECT u.id::text, coalesce(p.display_name, 'guest'), coalesce(p.username, ''), coalesce(p.bio, ''), p.picture::text, u.created_at,
+		       (SELECT max(last_used_at) FROM sessions s WHERE s.user_id = u.id),
+		       (SELECT count(*) FROM notebook_reports x WHERE x.reported_id = u.id) + (SELECT count(*) FROM profile_reports x WHERE x.reported_id = u.id),
+		       p.user_id IS NULL, u.banned_at IS NOT NULL
+		FROM users u LEFT JOIN profiles p ON p.user_id = u.id
+		WHERE (p.user_id IS NOT NULL OR u.banned_at IS NOT NULL)
+		  AND ($1 = '' OR p.username ILIKE '%' || $1 || '%' OR p.display_name ILIKE '%' || $1 || '%')
+		  AND ($2 <> 'banned' OR u.banned_at IS NOT NULL)
+		ORDER BY u.created_at DESC LIMIT 100`, like, show)
+	if err != nil {
+		a.oops(w, err)
+		return
+	}
+	list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (person, error) {
+		var x person
+		err := row.Scan(&x.ID, &x.Name, &x.Username, &x.Bio, &x.Picture, &x.Joined, &x.Seen, &x.Reported, &x.Guest, &x.Banned)
+		x.Here = a.Live.Here(x.ID)
+		return x, err
+	})
+	if err != nil {
+		a.oops(w, err)
+		return
+	}
+	a.show(w, r, "people", map[string]any{"People": list, "Q": q, "Show": show})
+}
+
+// changePerson bans, unbans, or empties a profile.
+func (a *Admin) changePerson(w http.ResponseWriter, r *http.Request) {
+	ctx, id := r.Context(), r.PathValue("id")
+	var exists bool
+	if err := a.DB.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM users WHERE id::text = $1)", id).Scan(&exists); err != nil {
+		a.oops(w, err)
+		return
+	}
+	if !exists {
+		http.Error(w, "that account is gone", http.StatusNotFound)
+		return
+	}
+	var err error
+	switch r.FormValue("do") {
+	case "ban":
+		err = a.Ban(ctx, id)
+	case "unban":
+		_, err = a.DB.Exec(ctx, "UPDATE users SET banned_at = NULL WHERE id = $1", id)
+	case "clear":
+		err = a.clear(ctx, id)
+	default:
+		http.Error(w, "unknown action", http.StatusBadRequest)
+		return
+	}
+	if err != nil {
+		a.oops(w, err)
+		return
+	}
+	http.Redirect(w, r, "/admin/people?q="+url.QueryEscape(r.FormValue("q"))+"&show="+url.QueryEscape(r.FormValue("show")), http.StatusSeeOther)
+}
+
+// clear removes the picture, the name and the bio of a profile.
+func (a *Admin) clear(ctx context.Context, userID string) error {
+	if _, err := a.DB.Exec(ctx, "UPDATE profiles SET display_name = username, bio = '' WHERE user_id = $1", userID); err != nil {
+		return err
+	}
+	return account.RemovePicture(ctx, a.DB, userID)
 }
 
 func (a *Admin) open(ctx context.Context) ([]report, error) {
@@ -205,10 +310,7 @@ func (a *Admin) closeProfile(w http.ResponseWriter, r *http.Request) {
 		UPDATE profile_reports SET closed_at = now(), outcome = $2
 		WHERE id::text = $1 AND closed_at IS NULL RETURNING reported_id::text`, r.PathValue("id"), outcome).Scan(&reported)
 	if err == nil && outcome != "dismiss" {
-		_, err = a.DB.Exec(ctx, "UPDATE profiles SET display_name = username, bio = '' WHERE user_id = $1", reported)
-		if err == nil {
-			err = account.RemovePicture(ctx, a.DB, reported)
-		}
+		err = a.clear(ctx, reported)
 	}
 	if err == nil && outcome == "ban" {
 		err = a.Ban(ctx, reported)

@@ -3,6 +3,7 @@
 import { api } from './api';
 import type { LiveEvent } from './live';
 import { syncAgain } from './notebooks';
+import { refreshProfiles } from './profiles.web';
 import { syncVault } from './vault.web';
 import { syncFromServer } from './wishes';
 
@@ -30,8 +31,10 @@ async function news(e: LiveEvent) {
     // Guests have no letters, wishes or matches. The vault comes first: it can bring the keys of the notebooks.
     if (member && has('vault', 'sync')) await syncVault().catch(() => {});
     if (member && has('match', 'sync')) await syncFromServer().catch(() => {});
-    if (has('notebook', 'presence', 'sync')) await syncAgain().catch(() => {});
+    // A match can also end, and takes its notebook with it.
+    if (has('notebook', 'presence', 'match', 'sync')) await syncAgain().catch(() => {});
     listeners.forEach((f) => f(events));
+    if (member && has('sync') && (await refreshProfiles().catch(() => false))) listeners.forEach((f) => f([]));
   }
   busy = false;
 }

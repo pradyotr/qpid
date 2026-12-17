@@ -16,9 +16,9 @@ import { Body, Hand } from './ui';
 async function describe(x: Pick<ServerNotification, 'kind' | 'ref' | 'created_at'>): Promise<{ text: string; href: string | null }> {
   const nameOf = async (personRef?: string) => (personRef && (await db.getPerson(personRef))?.name) || 'someone';
   if (x.kind === 'match') {
-    // The server writes the match and its notification at the same moment.
-    const m = (await db.allMatches()).find((y) => Math.abs(Date.parse(y.matchedAt) - Date.parse(x.created_at)) < 2000);
-    return { text: `you & ${await nameOf(m?.personRef)} are thinking of each other`, href: m ? `/match/${m.id}` : null };
+    const m = x.ref ? await db.getMatch(x.ref) : null;
+    if (!m) return { text: 'you matched with someone', href: null };
+    return { text: `you & ${await nameOf(m.personRef)} are thinking of each other`, href: `/match/${m.id}` };
   }
   const n = x.ref ? await db.getNotebook(x.ref) : null;
   if (!n) return { text: 'a bottle that has drifted away', href: null };
@@ -127,10 +127,10 @@ export function Toasts() {
         for (const e of events) {
           // While you write or look at a match, that screen tells you by itself.
           if (e.type === 'match' && !/^\/(write|match)\//.test(path)) {
-            const m = (await db.unseenMatches())[0];
-            if (!m) continue;
-            const { text } = await describe({ kind: 'match', ref: null, created_at: m.matchedAt });
-            setToast({ text, href: `/match/${m.id}` });
+            const m = e.ref ? await db.getMatch(e.ref) : null; // without a ref, a match ended
+            if (!m || m.seen) continue;
+            const { text, href } = await describe({ kind: 'match', ref: m.id, created_at: '' });
+            if (href) setToast({ text, href });
           }
           if (e.type !== 'notebook' || !e.ref || path === `/notebook/${e.ref}`) continue;
           const n = await db.getNotebook(e.ref);

@@ -53,6 +53,9 @@ export async function syncFromServer() {
     seen.add(w.person_ref);
     await db.putWish(fromServerWish(w));
   }
+  // A match that the server no longer lists was ended by one of the two.
+  const still = new Set(matches.map((m) => m.id));
+  for (const m of await db.allMatches()) if (!still.has(m.id)) await db.dropMatch(m.id);
   for (const m of matches) {
     await db.putMatch({ id: m.id, personRef: m.person_ref, matchedAt: m.matched_at, seen: !!m.seen_at });
   }

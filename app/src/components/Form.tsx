@@ -59,8 +59,9 @@ export function RecoveryCode({ code }: { code: string }) {
 
 /** A profile picture, or the first letter of the name. */
 export function Avatar({ name, picture, size = 42 }: { name: string; picture?: string | null; size?: number }) {
+  const [lost, setLost] = useState<string | null>(null); // a picture that was replaced or removed
   const round = { width: size, height: size, borderRadius: size / 2 };
-  if (picture) return <Image source={{ uri: `/v1/pictures/${picture}` }} style={[round, { backgroundColor: colors.blush }]} alt="" />;
+  if (picture && picture !== lost) return <Image source={{ uri: `/v1/pictures/${picture}` }} onError={() => setLost(picture)} style={[round, { backgroundColor: colors.blush }]} alt="" />;
   return (
     <View style={[styles.avatar, round]}>
       <Text style={[styles.letter, { fontSize: size * 0.57 }]}>{Array.from(name)[0]?.toUpperCase()}</Text>

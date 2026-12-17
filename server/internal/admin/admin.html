@@ -2,10 +2,20 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>qpid reports</title>
+<title>qpid admin</title>
 <style>
   body { font: 16px/1.5 system-ui, sans-serif; color: #3A2E2A; background: #FBF5EC; max-width: 760px; margin: 0 auto; padding: 24px 16px 60px; }
   article { background: #FFFDF8; border: 1px solid #EADFD3; border-radius: 14px; padding: 18px; margin: 18px 0; }
+  nav { display: flex; flex-wrap: wrap; gap: 20px; align-items: baseline; border-bottom: 1px solid #EADFD3; padding-bottom: 12px; }
+  nav a { color: #3A2E2A; font-weight: 600; }
+  nav a[aria-current] { color: #C8414B; text-decoration: none; }
+  dl { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 16px 0; }
+  dt { color: #6F6058; font-size: 14px; }
+  dd { margin: 0; font-size: 22px; font-weight: 700; }
+  .row { display: flex; gap: 16px; align-items: flex-start; }
+  .row > div { flex: 1; min-width: 0; }
+  .tag { font-size: 13px; font-weight: 600; color: #C8414B; }
+  input { font: inherit; padding: 9px 16px; border-radius: 99px; border: 1px solid #CDBFB2; flex: 1; min-width: 0; }
   .entry { border-left: 3px solid #EADFD3; padding-left: 14px; margin: 16px 0; }
   .entry.them { border-color: #C8414B; }
   small { color: #6F6058; }
@@ -16,6 +26,44 @@
   button { font: inherit; font-weight: 600; padding: 9px 18px; border-radius: 99px; border: 1px solid #3A2E2A; background: none; color: #3A2E2A; cursor: pointer; }
   button.ban { background: #C8414B; border-color: #C8414B; color: #fff; }
 </style>
+<nav>
+  <a href="/admin"{{if eq .Page "reports"}} aria-current="page"{{end}}>Reports ({{.N.Reports}})</a>
+  <a href="/admin/people"{{if eq .Page "people"}} aria-current="page"{{end}}>People</a>
+</nav>
+<dl>
+  <div><dt>Here now</dt><dd>{{.Here}}</dd></div>
+  <div><dt>Active today</dt><dd>{{.N.Today}}</dd></div>
+  <div><dt>Profiles</dt><dd>{{.N.Profiles}}</dd></div>
+  <div><dt>Guests</dt><dd>{{.N.Guests}}</dd></div>
+  <div><dt>Banned</dt><dd>{{.N.Banned}}</dd></div>
+</dl>
+{{if eq .Page "people"}}
+<form method="get" action="/admin/people">
+  <input name="q" value="{{.Q}}" placeholder="name or username" aria-label="name or username">
+  <button>Search</button>
+  <button name="show" value="banned">Only banned</button>
+</form>
+{{range .People}}
+<article>
+  <div class="row">
+    {{if .Picture}}<img src="/v1/pictures/{{.Picture}}" alt="" width="64" height="64">{{end}}
+    <div>
+      <strong>{{.Name}}</strong>{{if .Username}} @{{.Username}}{{end}}
+      {{if .Banned}}<span class="tag">banned</span>{{end}}
+      {{if .Bio}}<p>{{.Bio}}</p>{{end}}
+      <small>joined {{.Joined.UTC.Format "2 Jan 2006"}} · {{if .Here}}here now{{else if .Seen}}last seen {{.Seen.UTC.Format "2 Jan 2006 15:04"}} UTC{{else}}signed out{{end}} · reported {{.Reported}} {{if eq .Reported 1}}time{{else}}times{{end}}</small>
+    </div>
+  </div>
+  <form method="post" action="/admin/people/{{.ID}}">
+    <input type="hidden" name="q" value="{{$.Q}}"><input type="hidden" name="show" value="{{$.Show}}">
+    {{if not .Guest}}<button name="do" value="clear">Clear the profile</button>{{end}}
+    {{if .Banned}}<button name="do" value="unban">Unban</button>{{else}}<button class="ban" name="do" value="ban">Ban</button>{{end}}
+  </form>
+</article>
+{{else}}
+<p>Nobody found.</p>
+{{end}}
+{{else}}
 <h1>Reported profiles</h1>
 {{range .Profiles}}
 <article>
@@ -57,5 +105,6 @@
 </article>
 {{else}}
 <p>No bottles to review.</p>
+{{end}}
 {{end}}
 </html>

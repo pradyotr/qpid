@@ -19,7 +19,9 @@ throw a "message in a bottle" to a random user. There is no live chat.
   end-to-end encrypted backup (passphrase → Argon2 key). The server stores only ciphertext.
 - Expired and withdrawn wishes are **kept** (for later features). Expiry is lazy, with no cron.
 - Withdrawing a wish starts a 7-day cooldown before you can wish for that number again.
-- "Never match me with X" blocks are by phone hash.
+- **Block** (by phone hash or account hash): no match, no bottle, not in each other's search. A matched pair's notebook shows as
+  ended for both until the block is removed. The other person never learns why.
+- **Unmatch** deletes the match and its notebook for both. Two new wishes can match them again.
 - Once a pair has matched, further wishes between them are refused (`already_matched`).
 - Pushes never contain names or text. The app maps the match back to a name on the device.
 
@@ -46,6 +48,8 @@ The website ships before the store app. It uses the same Expo code (react-native
   only "look again", then the tab fetches. Bottles go first to people who are here, then to those seen in the last day, then to
   everyone else except guests (they rarely can come back). `peer_here` exists only for open bottles.
 - The outbox is also the notification list (`read_at`). A bottle that its reader never opened disappears when its writer lets it go.
+- `ref` of a match notification is the match id. Opening a match or a notebook reads its notification (`read` event).
+- `/admin` shows reports, accounts and numbers. Never show wishes, matches or letters there.
 - Notifications are only inside the site for now. Never hint at a wish that is not mutual.
 - **Reports:** the reporter's browser sends the NaCl shared key for that pair, and `/admin` (`QPID_ADMIN_PASSWORD`) opens the stored
   boxes with it. Closing a report deletes the key. Bottles have no photos: `assemble` drops any that arrive.

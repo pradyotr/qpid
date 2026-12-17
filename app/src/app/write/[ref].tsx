@@ -94,9 +94,9 @@ export default function Write() {
   const wishHint = !canReach
     ? `this one's for your diary. ${Platform.OS === 'web' ? 'find their profile' : 'add their number'} on their page to send wishes.`
     : matched
-    ? "you two already found each other. this one's for your diary."
+    ? "you two already found each other. this one's just for your diary."
     : person.blocked
-      ? "you chose to never match with them. this one's for your diary."
+      ? "you blocked them. this one's just for your diary."
       : capFull
         ? `${allWishesOut()}. this one goes to your diary.`
         : isLive(wish)
@@ -131,20 +131,24 @@ export default function Write() {
           </View>
         ) : (
           <View style={styles.bottom}>
+            {/* The switch is here only when it can be used. */}
+            {!canWish ? (
+              <Body soft style={{ textAlign: 'center', fontSize: 13.5 }}>{wishHint}</Body>
+            ) : (
             <View style={styles.wishRow}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.wishTitle}>{isLive(wish) ? 'keep my wish alive ✨' : 'leave a wish to fate ✨'}</Text>
                 <Body soft style={{ fontSize: 12.5, lineHeight: 17 }}>{wishHint}</Body>
               </View>
               <Switch
-                value={sendWishToo && canWish}
+                value={sendWishToo}
                 onValueChange={setSendWishToo}
-                disabled={!canWish}
                 trackColor={{ true: colors.rose, false: colors.line }}
                 thumbColor={colors.paper}
                 {...(Platform.OS === 'web' && { activeThumbColor: colors.wax })}
               />
             </View>
+            )}
             <PillButton label={phase === 'sealing' ? 'sealing…' : 'seal it 💌'} onPress={seal} disabled={empty || phase !== 'writing'} />
           </View>
         )}

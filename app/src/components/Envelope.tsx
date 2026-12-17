@@ -21,10 +21,10 @@ export function Envelope({ person, wish, count, matched, newPages, open, onPress
   const days = live ? daysLeft(wish!) : 0;
 
   const status = {
-    matched: newPages ? 'they wrote in your notebook 💌' : 'you found each other',
+    matched: person.blocked ? 'blocked' : newPages ? 'they wrote in your notebook 💌' : 'you found each other',
     alive: `in fate's hands · ${days} ${days === 1 ? 'day' : 'days'} left`,
     expired: 'the wish drifted away quietly',
-    diary: 'kept in your diary',
+    diary: person.blocked ? 'blocked' : 'kept in your diary',
   }[state];
 
   return (
@@ -33,7 +33,7 @@ export function Envelope({ person, wish, count, matched, newPages, open, onPress
       <View style={{ flex: 1, gap: 2 }}>
         <Text style={styles.to}>to</Text>
         <Text style={styles.name} numberOfLines={1}>{person.name}</Text>
-        <Text style={[styles.status, state === 'alive' && { color: colors.wax }, state === 'matched' && { color: '#B23E5A' }]}>
+        <Text style={[styles.status, state === 'alive' && { color: colors.wax }, state === 'matched' && !person.blocked && { color: '#B23E5A' }]}>
           {status}
         </Text>
         <Text style={styles.meta}>

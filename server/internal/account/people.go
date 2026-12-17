@@ -96,6 +96,25 @@ func Search(ctx context.Context, db DB, keys *hashing.Keyring, me, q string) ([]
 	if err != nil {
 		return nil, err
 	}
+	return unblocked(ctx, db, keys, me, rows, maxFound)
+}
+
+// Look returns the profiles with these ids as they are now, for people who saved them. Hidden ones are
+// included, because hiding must not show. The ones that are gone, banned or blocked are left out.
+func Look(ctx context.Context, db DB, keys *hashing.Keyring, me string, ids []string) ([]Found, error) {
+	if len(ids) > 200 {
+		ids = ids[:200]
+	}
+	rows, err := db.Query(ctx, `
+		SELECT p.id::text, p.username, p.display_name, p.bio, p.picture::text, p.user_id::text
+		FROM profiles p JOIN users u ON u.id = p.user_id WHERE p.id::text = ANY($1) AND u.banned_at IS NULL`, ids)
+	if err != nil {
+		return nil, err
+	}
+	return unblocked(ctx, db, keys, me, rows, len(ids))
+}
+
+func unblocked(ctx context.Context, db DB, keys *hashing.Keyring, me string, rows pgx.Rows, max int) ([]Found, error) {
 	all, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Found, error) {
 		var f Found
 		err := r.Scan(&f.ID, &f.Username, &f.DisplayName, &f.Bio, &f.Picture, &f.userID)
@@ -106,7 +125,7 @@ func Search(ctx context.Context, db DB, keys *hashing.Keyring, me, q string) ([]
 	}
 	out := []Found{}
 	for _, f := range all {
-		if len(out) == maxFound {
+		if len(out) == max {
 			break
 		}
 		no, err := Blocked(ctx, db, keys, me, f.userID)

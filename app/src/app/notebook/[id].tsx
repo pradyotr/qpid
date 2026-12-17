@@ -14,6 +14,7 @@ import { useLetter } from '../../notes/useLetter';
 import { DEFAULT_STYLE, styleFor } from '../../notes/styles';
 import { ModeToggle, Notebook, type EditMode } from '../../components/Notebook';
 import { PageView } from '../../components/PageView';
+import { PersonMenu } from '../../components/PersonMenu';
 import { Bob, BottleArt, BottleToss, sea } from '../../components/Sea';
 import { Body, Hand, PillButton } from '../../components/ui';
 import { colors, fonts, radius, shadow } from '../../theme';
@@ -204,6 +205,12 @@ export default function SharedNotebook() {
                 <Pressable onPress={goodbye} hitSlop={14} accessibilityLabel="let this bottle go">
                   <Body soft>•••</Body>
                 </Pressable>
+              ) : person ? (
+                <PersonMenu
+                  person={person}
+                  matchId={book.matchId}
+                  after={(what) => (what === 'unmatch' ? router.replace(`/person/${person.ref}`) : refresh())}
+                />
               ) : (
                 <View style={{ width: 40 }} />
               )}
@@ -239,7 +246,13 @@ export default function SharedNotebook() {
               disabled={letter.empty || sending}
             />
           ) : book.ended ? (
-            <Body soft style={{ textAlign: 'center' }}>this bottle has drifted away. you can still read it.</Body>
+            <Body soft style={{ textAlign: 'center' }}>
+              {bottle
+                ? 'this bottle has drifted away. you can still read it.'
+                : person?.blocked
+                  ? `you blocked ${first}. you can still read your notebook.`
+                  : 'this notebook is closed. you can still read it.'}
+            </Body>
           ) : isMyTurn(book) ? (
             <View style={{ flexDirection: 'row', gap: 10 }}>
               {!bottle && person && <PillButton kind="soft" label="share your letters" onPress={() => setSharing(true)} style={{ flex: 1, paddingHorizontal: 10 }} />}
@@ -350,7 +363,7 @@ function ShareSheet({ person, onClose, onShare }: { person: Person; onClose: () 
 }
 
 const styles = StyleSheet.create({
-  top: { width: '100%', maxWidth: 620, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingHorizontal: 22, paddingVertical: 10, minHeight: 56 },
+  top: { zIndex: 10, width: '100%', maxWidth: 620, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingHorizontal: 22, paddingVertical: 10, minHeight: 56 },
   here: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: -2 },
   hereDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#5E9B6B' },
   hereText: { fontFamily: fonts.uiSemi, fontSize: 12.5, color: '#4C7F58' },

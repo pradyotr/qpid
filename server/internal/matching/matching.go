@@ -303,8 +303,8 @@ func (s *Service) MakeWish(ctx context.Context, userID, personRef string, target
 		return Result{}, err
 	}
 	if res.Matched {
-		s.Live.Send(userID, live.Event{Type: "match"})
-		s.Live.Send(otherUser, live.Event{Type: "match"})
+		s.Live.Send(userID, live.Event{Type: "match", Ref: res.MatchID})
+		s.Live.Send(otherUser, live.Event{Type: "match", Ref: res.MatchID})
 	}
 	return res, nil
 }
@@ -368,7 +368,7 @@ func recordMatch(ctx context.Context, tx pgx.Tx, userA, intentA, userB, intentB 
 	}
 	// Notification rows are written in the same transaction: no match without a notification.
 	if _, err := tx.Exec(ctx,
-		"INSERT INTO outbox (user_id, kind) VALUES ($1, 'match'), ($2, 'match')", userA, userB); err != nil {
+		"INSERT INTO outbox (user_id, kind, ref) VALUES ($1, 'match', $3), ($2, 'match', $3)", userA, userB, matchID); err != nil {
 		return "", err
 	}
 	return matchID, nil
@@ -438,7 +438,7 @@ func (s *Service) ListMatches(ctx context.Context, userID string) ([]Match, erro
 	})
 }
 
-// MarkSeen records that I opened the match.
+// MarkSeen records that I opened the match, and reads its notification.
 func (s *Service) MarkSeen(ctx context.Context, userID, matchID string) error {
 	if !uuidRe.MatchString(matchID) {
 		return ErrNotFound
@@ -454,12 +454,73 @@ func (s *Service) MarkSeen(ctx context.Context, userID, matchID string) error {
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
+	tag, err = s.DB.Exec(ctx, "UPDATE outbox SET read_at = now() WHERE user_id = $1 AND ref = $2 AND read_at IS NULL", userID, matchID)
+	if err == nil && tag.RowsAffected() > 0 {
+		s.Live.Send(userID, live.Event{Type: "read"})
+	}
+	return err
+}
+
+// Unmatch ends a match for both: the notebook they shared is deleted, with every page in it.
+// They can wish for each other again later. Nobody is told, but the match is gone for both.
+func (s *Service) Unmatch(ctx context.Context, userID, matchID string) error {
+	if !uuidRe.MatchString(matchID) {
+		return ErrNotFound
+	}
+	var lo, hi string
+	err := pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
+		var ilo, ihi string
+		if err := tx.QueryRow(ctx, `
+			SELECT user_lo::text, user_hi::text, intent_lo::text, intent_hi::text FROM matches
+			WHERE id = $2 AND (user_lo = $1 OR user_hi = $1) FOR UPDATE`, userID, matchID).Scan(&lo, &hi, &ilo, &ihi); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `
+			DELETE FROM outbox WHERE ref = $1 OR ref IN (SELECT id::text FROM notebooks WHERE match_id::text = $1)`, matchID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "DELETE FROM matches WHERE id = $1", matchID); err != nil { // and its notebook
+			return err
+		}
+		_, err := tx.Exec(ctx, "UPDATE intents SET status = 'expired' WHERE id::text = ANY($1)", []string{ilo, ihi})
+		return err
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	for _, u := range []string{lo, hi} {
+		s.Live.Send(u, live.Event{Type: "match"}) // no ref: look again, but there is nothing to celebrate
+	}
 	return nil
 }
 
-// Block means "never match me with this person".
+// lookAgain tells both sides of a match that their notebook opened or closed. Someone who
+// isn't matched with this person hears nothing: that would give a block away.
+func (s *Service) lookAgain(ctx context.Context, userID string, list []hashed, profileUser string) error {
+	rows, err := s.DB.Query(ctx, `
+		SELECT DISTINCT other FROM (
+			SELECT CASE WHEN user_lo = $1 THEN user_hi ELSE user_lo END::text AS other FROM matches WHERE user_lo = $1 OR user_hi = $1) m
+		WHERE other = $3 OR other IN (SELECT user_id::text FROM identities WHERE id_hash = ANY($2) AND revoked_at IS NULL)`,
+		userID, only(list), profileUser)
+	if err != nil {
+		return err
+	}
+	var other string
+	_, err = pgx.ForEachRow(rows, []any{&other}, func() error {
+		s.Live.Send(other, live.Event{Type: "presence"})
+		s.Live.Send(userID, live.Event{Type: "presence"})
+		return nil
+	})
+	return err
+}
+
+// Block means "keep this person away from me": no match, no bottle, not in each other's search, and
+// if they are matched already, nobody can write in their notebook (see notebook.Service).
 func (s *Service) Block(ctx context.Context, userID string, target Target) error {
-	list, _, err := s.hashes(ctx, s.DB, target)
+	list, profileUser, err := s.hashes(ctx, s.DB, target)
 	if err != nil {
 		return err
 	}
@@ -470,17 +531,20 @@ func (s *Service) Block(ctx context.Context, userID string, target Target) error
 			return err
 		}
 	}
-	return nil
+	return s.lookAgain(ctx, userID, list, profileUser)
 }
 
 // Unblock removes the block.
 func (s *Service) Unblock(ctx context.Context, userID string, target Target) error {
-	list, _, err := s.hashes(ctx, s.DB, target)
+	list, profileUser, err := s.hashes(ctx, s.DB, target)
 	if err != nil {
 		return err
 	}
 	_, err = s.DB.Exec(ctx, "DELETE FROM blocks WHERE owner_id = $1 AND id_hash = ANY($2)", userID, only(list))
-	return err
+	if err != nil {
+		return err
+	}
+	return s.lookAgain(ctx, userID, list, profileUser)
 }
 
 // ActiveCount is how many wishes are active now.

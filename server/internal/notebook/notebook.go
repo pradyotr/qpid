@@ -245,7 +245,20 @@ func (s *Service) one(ctx context.Context, userID, where, arg string) (Notebook,
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Notebook{}, ErrNotFound
 	}
+	if err == nil {
+		err = s.closeBlocked(ctx, userID, &n)
+	}
 	return n, err
+}
+
+// closeBlocked shows a match's notebook as ended while one of the two blocks the other. Unblocking opens it again.
+func (s *Service) closeBlocked(ctx context.Context, userID string, n *Notebook) error {
+	if n.Kind != KindMatch || n.Ended {
+		return nil
+	}
+	var err error
+	n.Ended, err = account.Blocked(ctx, s.DB, s.Keys, userID, n.peer)
+	return err
 }
 
 // List returns my notebooks that have pages in them, newest activity first.
@@ -256,7 +269,16 @@ func (s *Service) List(ctx context.Context, userID string) ([]Notebook, error) {
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, s.scan)
+	list, err := pgx.CollectRows(rows, s.scan)
+	if err != nil {
+		return nil, err
+	}
+	for i := range list {
+		if err := s.closeBlocked(ctx, userID, &list[i]); err != nil {
+			return nil, err
+		}
+	}
+	return list, nil
 }
 
 // Entries returns the next few entries after a sequence number. Call it until it returns none.
@@ -460,9 +482,12 @@ func (s *Service) MarkRead(ctx context.Context, userID, id string, seq int) erro
 		WHERE id = $2 AND (user_a = $1 OR user_b = $1)`, userID, id, seq); err != nil {
 		return err
 	}
-	_, err := s.DB.Exec(ctx, `
+	tag, err := s.DB.Exec(ctx, `
 		UPDATE outbox SET read_at = now() WHERE user_id = $1 AND ref = $2 AND read_at IS NULL
 		  AND $3 >= (SELECT entry_count FROM notebooks WHERE id::text = $2)`, userID, id, seq)
+	if err == nil && tag.RowsAffected() > 0 {
+		s.Live.Send(userID, live.Event{Type: "read"}) // the bell counts again
+	}
 	return err
 }
 

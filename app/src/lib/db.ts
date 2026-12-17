@@ -368,6 +368,13 @@ export async function allMatches(): Promise<MatchRow[]> {
   return (await db.getAllAsync<MatchDbRow>('SELECT * FROM matches ORDER BY matched_at DESC')).map(toMatch);
 }
 
+/** Forgets a match that ended. Its notebook goes with the next sync, so the letters in it are no longer shared. */
+export async function dropMatch(id: string) {
+  const db = await getDb();
+  await db.runAsync('UPDATE notes SET shared = 0 WHERE person_ref = (SELECT person_ref FROM matches WHERE id = ?)', id);
+  await db.runAsync('DELETE FROM matches WHERE id = ?', id);
+}
+
 export async function unseenMatches(): Promise<MatchRow[]> {
   const db = await getDb();
   return (await db.getAllAsync<MatchDbRow>('SELECT * FROM matches WHERE seen = 0 ORDER BY matched_at DESC')).map(toMatch);

@@ -16,6 +16,7 @@ import { styleFor } from '../../notes/styles';
 import { PageView } from '../../components/PageView';
 import { BeatingHeart } from '../../components/Heart';
 import { Avatar } from '../../components/Form';
+import { PersonMenu } from '../../components/PersonMenu';
 import { Body, Card, Hand, PillButton } from '../../components/ui';
 import { colors, fonts, radius, shadow } from '../../theme';
 
@@ -73,57 +74,21 @@ export default function PersonScreen() {
       },
     ]);
 
-  const toggleBlock = () => {
-    const next = !person.blocked;
-    Alert.alert(
-      next ? `never match with ${person.name}?` : `allow matching with ${person.name}?`,
-      next ? "qpid will never tell either of you, even if you both write. they won't know." : 'matching will work as usual again.',
-      [
-        { text: 'cancel', style: 'cancel' },
-        {
-          text: next ? 'never match' : 'allow',
-          style: next ? 'destructive' : 'default',
-          onPress: async () => {
-            try {
-              await (next ? api.block(person) : api.unblock(person));
-              await db.setBlocked(person.ref, next);
-              load();
-            } catch (e) {
-              Alert.alert('hmm', e instanceof ApiError ? e.message : 'something went wrong');
-            }
-          },
-        },
-      ],
-    );
-  };
-
-  const report = () => {
-    const send = (reason: string) => async () => {
-      try {
-        await api.reportProfile(person.profile!.id, reason);
-        Alert.alert('thank you', "we'll look at this profile. they won't know who told us.");
-      } catch (e) {
-        Alert.alert('hmm', e instanceof ApiError ? e.message : 'something went wrong');
-      }
-    };
-    Alert.alert(`what's wrong with @${person.profile!.username}?`, 'your letters stay private. we only look at the profile.', [
-      { text: 'they pretend to be someone else', onPress: send('pretends to be someone else') },
-      { text: 'a bad picture, name or bio', onPress: send('bad picture, name or bio') },
-      { text: 'go back', style: 'cancel' },
-    ]);
-  };
-
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.cream }} edges={['top']}>
       <FlatList
         data={notes}
         keyExtractor={(n) => n.id}
         contentContainerStyle={{ width: '100%', maxWidth: 600, alignSelf: 'center', padding: 20, gap: 16, paddingBottom: 120 }}
+        ListHeaderComponentStyle={{ zIndex: 10 }} // the menu opens over the letters
         ListHeaderComponent={
           <View style={{ gap: 16, marginBottom: 4 }}>
-            <Pressable onPress={goBack} hitSlop={12} role="button">
-              <Body soft>‹ back</Body>
-            </Pressable>
+            <View style={styles.top}>
+              <Pressable onPress={goBack} hitSlop={12} role="button">
+                <Body soft>‹ back</Body>
+              </Pressable>
+              <PersonMenu person={person} matchId={matchId} after={load} />
+            </View>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
               {person.profile && <Avatar name={person.name} picture={person.profile.picture} size={68} />}
               <View style={{ flex: 1 }}>
@@ -134,7 +99,17 @@ export default function PersonScreen() {
             </View>
 
             <Card style={{ gap: 10 }}>
-              {matchId ? (
+              {person.blocked ? (
+                <>
+                  <Hand size={24}>you blocked {person.name.split(' ')[0]} 🔒</Hand>
+                  <Body soft>
+                    {matchId
+                      ? 'nothing new from them reaches you. you can still read your notebook, and write letters for your diary.'
+                      : 'qpid will never match you. your letters are just for your diary.'}
+                  </Body>
+                  {matchId && <PillButton kind="soft" label="📖  read your notebook" onPress={openNotebook} />}
+                </>
+              ) : matchId ? (
                 <>
                   <Pressable onPress={() => router.push(`/match/${matchId}`)}>
                     <Hand size={24}>💞 you found each other</Hand>
@@ -168,13 +143,11 @@ export default function PersonScreen() {
                 </>
               ) : (
                 <>
-                  <Hand size={24}>{person.blocked ? 'just for your diary 🔒' : 'just for your diary 🤍'}</Hand>
+                  <Hand size={24}>just for your diary 🤍</Hand>
                   <Body soft>
-                    {person.blocked
-                      ? "you chose never to match with them."
-                      : wish?.status === 'expired'
-                        ? 'your last wish drifted away quietly. write again to send a new one.'
-                        : 'write a letter and send a wish whenever you feel ready.'}
+                    {wish?.status === 'expired'
+                      ? 'your last wish drifted away quietly. write again to send a new one.'
+                      : 'write a letter and send a wish whenever you feel ready.'}
                   </Body>
                 </>
               )}
@@ -182,20 +155,6 @@ export default function PersonScreen() {
           </View>
         }
         renderItem={({ item }) => <NotePreview note={item} name={person.name} onPress={() => router.push(`/note/${item.id}`)} onHold={() => confirmDelete(item, load)} />}
-        ListFooterComponent={!reachable(person) ? undefined : (
-          <View style={{ alignItems: 'center', marginTop: 20, gap: 14 }}>
-            <Pressable onPress={toggleBlock} role="button">
-              <Body soft style={{ fontSize: 13 }}>
-                {person.blocked ? 'allow matching with them again' : 'never match me with them'}
-              </Body>
-            </Pressable>
-            {person.profile && (
-              <Pressable onPress={report} role="button">
-                <Body soft style={{ fontSize: 13 }}>report this profile</Body>
-              </Pressable>
-            )}
-          </View>
-        )}
       />
       <View style={styles.fab} pointerEvents="box-none">
         <PillButton label="✎  write another letter" onPress={() => router.push(`/write/${person.ref}`)} />
@@ -227,6 +186,7 @@ function NotePreview({ note, name, onPress, onHold }: { note: Note; name: string
 }
 
 const styles = StyleSheet.create({
+  top: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', zIndex: 10 },
   to: { fontFamily: fonts.hand, fontSize: 20, color: colors.inkSoft, marginBottom: -8 },
   date: { fontFamily: fonts.ui, fontSize: 12, color: colors.inkSoft, marginBottom: 6, marginLeft: 4 },
   peek: { height: 190, overflow: 'hidden', borderRadius: radius.m, ...shadow },

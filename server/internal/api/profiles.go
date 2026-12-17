@@ -14,6 +14,7 @@ const maxPicture = 1 << 20
 
 func (s *Server) profileRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /v1/profiles", s.members(s.searchProfiles))
+	mux.Handle("POST /v1/profiles/look", s.members(s.lookProfiles))
 	mux.Handle("POST /v1/profiles/{id}/report", s.members(s.reportProfile))
 	mux.Handle("PUT /v1/me/picture", s.members(s.putPicture))
 	mux.Handle("DELETE /v1/me/picture", s.members(s.deletePicture))
@@ -49,6 +50,17 @@ func (s *Server) searchProfiles(w http.ResponseWriter, r *http.Request, userID s
 		return
 	}
 	list, err := account.Search(r.Context(), s.DB, s.Auth.Keys, userID, r.URL.Query().Get("q"))
+	s.reply(w, map[string]any{"profiles": list}, err)
+}
+
+func (s *Server) lookProfiles(w http.ResponseWriter, r *http.Request, userID string) {
+	var in struct {
+		IDs []string `json:"ids"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	list, err := account.Look(r.Context(), s.DB, s.Auth.Keys, userID, in.IDs)
 	s.reply(w, map[string]any{"profiles": list}, err)
 }
 

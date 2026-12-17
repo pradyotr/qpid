@@ -189,6 +189,120 @@ func TestPictureAndProfileReport(t *testing.T) {
 	}
 }
 
+func TestBlockAndUnmatchAMatch(t *testing.T) {
+	c := setup(t)
+	a, b := c.member("aaa", "A"), c.member("bbb", "B")
+	toA, toB := b.id("aaa"), a.id("bbb")
+	for i, x := range []*client{a, b} {
+		x.do(204, "PUT", "/v1/keys", obj{"bottle": k(byte(10+i), 32), "match": k(byte(20+i), 32)})
+	}
+	match := func() string {
+		a.do(200, "POST", "/v1/wishes", wishFor(ref1, toB))
+		return b.do(200, "POST", "/v1/wishes", wishFor(ref2, toA))["match_id"].(string)
+	}
+	id := match()
+
+	// Opening the match reads its notification, and only for the one who opened it.
+	unread := func(x *client) (n int) {
+		for _, y := range x.do(200, "GET", "/v1/notifications", nil)["notifications"].([]any) {
+			if y.(obj)["read"] == false {
+				n++
+			}
+		}
+		return n
+	}
+	a.do(204, "POST", "/v1/matches/"+id+"/seen", nil)
+	if unread(a) != 0 || unread(b) != 1 {
+		t.Fatalf("unread: a %d, b %d", unread(a), unread(b))
+	}
+
+	book := a.do(200, "POST", "/v1/matches/"+id+"/notebook", nil)["id"].(string)
+	entries := 0
+	write := func(status int, x *client, from, to byte) {
+		t.Helper()
+		entries++
+		x.do(status, "POST", "/v1/notebooks/"+book+"/entries", obj{"client_id": fmt.Sprintf("00000000-0000-4000-8000-0000000002%02d", entries),
+			"sender_key": k(from, 32), "recipient_key": k(to, 32), "box": k(1, 100)})
+	}
+	ended := func(x *client) bool {
+		return x.do(200, "GET", "/v1/notebooks", nil)["notebooks"].([]any)[0].(obj)["ended"].(bool)
+	}
+	write(200, a, 20, 21)
+	a.do(204, "POST", "/v1/blocks", obj{"profile": toB})
+	write(409, b, 21, 20)
+	write(409, a, 20, 21)
+	if !ended(a) || !ended(b) {
+		t.Fatal("a block must close the notebook")
+	}
+	a.do(204, "POST", "/v1/blocks/remove", obj{"profile": toB})
+	if ended(a) || ended(b) {
+		t.Fatal("unblocking must open it again")
+	}
+	write(200, b, 21, 20)
+
+	// Unmatching takes the match and the notebook away from both. Later they can match again.
+	c.member("xxx", "X").code(404, "not_found", "DELETE", "/v1/matches/"+id, nil)
+	b.do(204, "DELETE", "/v1/matches/"+id, nil)
+	for _, x := range []*client{a, b} {
+		if len(x.do(200, "GET", "/v1/matches", nil)["matches"].([]any)) != 0 || len(x.do(200, "GET", "/v1/notebooks", nil)["notebooks"].([]any)) != 0 ||
+			len(x.do(200, "GET", "/v1/notifications", nil)["notifications"].([]any)) != 0 {
+			t.Fatal("something of the match is left")
+		}
+	}
+	if match() == id {
+		t.Fatal("a new match must be new")
+	}
+}
+
+func TestSavedProfilesStayFresh(t *testing.T) {
+	c := setup(t)
+	a, b := c.member("aaa", "A"), c.member("bbb", "B")
+	toB := a.id("bbb")
+	look := func() []any {
+		return a.do(200, "POST", "/v1/profiles/look", obj{"ids": []string{toB, ref1}})["profiles"].([]any)
+	}
+	b.do(200, "PATCH", "/v1/me", obj{"display_name": "Bea", "visibility": "hidden"})
+	if l := look(); len(l) != 1 || l[0].(obj)["display_name"] != "Bea" {
+		t.Fatalf("got %v", l)
+	}
+	b.do(204, "POST", "/v1/blocks", obj{"profile": b.id("aaa")})
+	if len(look()) != 0 {
+		t.Fatal("a blocked person still sees changes")
+	}
+}
+
+func TestAdminPeople(t *testing.T) {
+	c := setup(t)
+	a := c.member("aaa", "<i>Ann</i>")
+	c.member("bbb", "B")
+	admin := func(method, path, form string) string {
+		t.Helper()
+		r := httptest.NewRequest(method, path, strings.NewReader(form))
+		r.SetBasicAuth("", "open sesame")
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		w := httptest.NewRecorder()
+		c.h.ServeHTTP(w, r)
+		if w.Code >= 400 {
+			t.Fatalf("%s %s = %d %s", method, path, w.Code, w.Body)
+		}
+		return w.Body.String()
+	}
+	html := admin("GET", "/admin/people?q=ann", "")
+	if !strings.Contains(html, "&lt;i&gt;Ann") || strings.Contains(html, "@bbb") {
+		t.Fatalf("search: %s", html)
+	}
+	_, rest, _ := strings.Cut(html, `action="/admin/people/`)
+	id, _, _ := strings.Cut(rest, `"`)
+	admin("POST", "/admin/people/"+id, "do=ban")
+	a.do(401, "GET", "/v1/me", nil)
+	a.code(403, "banned", "POST", "/v1/auth/login", login("aaa", 1))
+	if html := admin("GET", "/admin/people?show=banned", ""); !strings.Contains(html, "@aaa") || strings.Contains(html, "@bbb") {
+		t.Fatal("the banned list is wrong")
+	}
+	admin("POST", "/admin/people/"+id, "do=unban")
+	a.do(200, "POST", "/v1/auth/login", login("aaa", 1))
+}
+
 func TestVault(t *testing.T) {
 	c := setup(t)
 	a, b := c.member("aaa", "A"), c.member("bbb", "B")

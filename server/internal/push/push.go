@@ -86,10 +86,10 @@ func (e ExpoSender) Send(ctx context.Context, tokens []string, msg Message) erro
 }
 
 // MessageFor returns the text for an outbox kind. ref, if set, is the id of the
-// notebook to open when the push is tapped.
+// notebook to open when the push is tapped (or of the match, which the app finds by itself).
 func MessageFor(kind, ref string) Message {
 	m := messageFor(kind)
-	if ref != "" {
+	if ref != "" && kind != "match" {
 		m.Data["notebook"] = ref
 	}
 	return m
