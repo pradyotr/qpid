@@ -1,6 +1,6 @@
 // Only for the website. Where people can leave a tip: set when it is built (web/Dockerfile), hidden without it.
 import { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, View, type ImageSourcePropType } from 'react-native';
 import Svg, { Path, Rect } from 'react-native-svg';
 import qrcode from 'qrcode-generator';
 import { colors, fonts, radius } from '../theme';
@@ -21,11 +21,12 @@ const UPI_LINK = `upi://${PAY}`;
 // A plain upi:// link lets the phone choose the app, and an iPhone doesn't ask: it may open WhatsApp.
 // So people pick their app, and we open that one. The iPhone links are not published by the apps
 // (except Google Pay's), so test them on a phone after changing them.
+// The icons are the apps' own, from the Play Store. They belong to those companies.
 const APPS = [
-  { name: 'BHIM', ios: 'bhim://upi/', android: 'in.org.npci.upiapp' },
-  { name: 'Google Pay', ios: 'gpay://upi/', android: 'com.google.android.apps.nbu.paisa.user' },
-  { name: 'PhonePe', ios: 'phonepe://', android: 'com.phonepe.app' },
-  { name: 'Paytm', ios: 'paytmmp://', android: 'net.one97.paytm' },
+  { name: 'BHIM', icon: require('../../assets/upi/bhim.png'), ios: 'bhim://upi/', android: 'in.org.npci.upiapp' },
+  { name: 'Google Pay', icon: require('../../assets/upi/gpay.png'), ios: 'gpay://upi/', android: 'com.google.android.apps.nbu.paisa.user' },
+  { name: 'PhonePe', icon: require('../../assets/upi/phonepe.png'), ios: 'phonepe://', android: 'com.phonepe.app' },
+  { name: 'Paytm', icon: require('../../assets/upi/paytm.png'), ios: 'paytmmp://', android: 'net.one97.paytm' },
 ];
 const ANDROID = /Android/i.test(navigator.userAgent);
 
@@ -73,9 +74,9 @@ function Upi() {
         {choosing && (
           <View style={styles.apps}>
             {APPS.map((a) => (
-              <AppButton key={a.name} name={a.name} onPress={() => openApp(a)} />
+              <AppButton key={a.name} name={a.name} icon={a.icon} onPress={() => openApp(a)} />
             ))}
-            {ANDROID && <AppButton name="another app" onPress={() => openApp()} />}
+            {ANDROID && <AppButton name="more" onPress={() => openApp()} />}
           </View>
         )}
         <Text style={styles.small}>{choosing ? "didn't open? copy the ID and pay to it in your app." : 'or scan this from another phone'}</Text>
@@ -98,10 +99,18 @@ function Upi() {
   );
 }
 
-function AppButton({ name, onPress }: { name: string; onPress: () => void }) {
+/** An app's icon with its name below, like on a home screen. Without an icon: three dots. */
+function AppButton({ name, icon, onPress }: { name: string; icon?: ImageSourcePropType; onPress: () => void }) {
   return (
-    <Pressable role="button" onPress={onPress} style={({ pressed }) => [styles.app, pressed && { backgroundColor: colors.blush }]}>
-      <Text style={styles.appText}>{name}</Text>
+    <Pressable role="button" aria-label={icon ? `pay with ${name}` : 'pay with another app'} onPress={onPress} style={({ pressed }) => [styles.app, pressed && { opacity: 0.6 }]}>
+      {icon ? (
+        <Image source={icon} style={styles.icon} alt="" />
+      ) : (
+        <View style={[styles.icon, styles.more]}>
+          <Text style={styles.dots}>•••</Text>
+        </View>
+      )}
+      <Text style={styles.appText} numberOfLines={1}>{name}</Text>
     </Pressable>
   );
 }
@@ -141,8 +150,11 @@ const styles = StyleSheet.create({
   buttons: { flexDirection: 'row', gap: 10 },
   one: { paddingVertical: 12 },
   half: { flex: 1, paddingVertical: 12, paddingHorizontal: 8 },
-  apps: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  app: { flexGrow: 1, flexBasis: '45%', alignItems: 'center', paddingVertical: 12, borderRadius: radius.pill, borderWidth: 1.5, borderColor: colors.blush, backgroundColor: colors.paper },
-  appText: { fontFamily: fonts.uiBold, fontSize: 15, color: colors.ink },
+  apps: { flexDirection: 'row', justifyContent: 'space-around' },
+  app: { alignItems: 'center', gap: 5, width: 62 },
+  icon: { width: 46, height: 46, borderRadius: 12, overflow: 'hidden', borderWidth: 1, borderColor: colors.line },
+  more: { backgroundColor: colors.paper, alignItems: 'center', justifyContent: 'center' },
+  dots: { fontFamily: fonts.uiBold, fontSize: 13, color: colors.inkSoft },
+  appText: { fontFamily: fonts.ui, fontSize: 12, color: '#6F6058' },
   small: { fontFamily: fonts.ui, fontSize: 13, lineHeight: 18, color: '#6F6058', textAlign: 'center' },
 });
