@@ -7,6 +7,7 @@ import type { MatchRow, Person, Wish } from '../lib/types';
 import { isLive } from '../lib/types';
 import { syncFromServer } from '../lib/wishes';
 import { isUnread, syncNotebooks } from '../lib/notebooks';
+import { BOTTLES } from '../lib/variant';
 import { Envelope } from '../components/Envelope';
 import { Bob, BottleArt, Sea } from '../components/Sea';
 import { Body, Hand, PillButton, WishHearts } from '../components/ui';
@@ -105,7 +106,7 @@ export default function Home() {
                 </View>
               </Pressable>
             ))}
-            <Pressable onPress={() => router.push('/shore')} style={({ pressed }) => [styles.shore, pressed && { transform: [{ scale: 0.985 }] }]}>
+            {BOTTLES && <Pressable onPress={() => router.push('/shore')} style={({ pressed }) => [styles.shore, pressed && { transform: [{ scale: 0.985 }] }]}>
               <Sea height={112} level={0.5}>
                 <Bob style={{ position: 'absolute', right: 34, bottom: 18 }} tilt={18}>
                   <BottleArt size={32} />
@@ -119,7 +120,7 @@ export default function Home() {
                     : bottles.total > 0 ? 'walk down to the shore' : 'write to a stranger across the sea'}
                 </Body>
               </View>
-            </Pressable>
+            </Pressable>}
             {rows.length > 0 && <Hand size={22} style={{ color: colors.inkSoft, fontFamily: fonts.hand }}>on your mind</Hand>}
           </View>
         }

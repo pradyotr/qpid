@@ -3,14 +3,15 @@
 // with a secret key and never stores them.
 import * as SecureStore from 'expo-secure-store';
 import type { Wish } from './types';
+import { LAB } from './variant';
 
-// The server address can be changed in the app while testing. It is kept on the device.
+// The server address can be changed in the lab app. It is kept on the device.
 const SERVER_KEY = 'qpid.server';
 export const DEFAULT_SERVER = process.env.EXPO_PUBLIC_API_URL ?? 'http://172.20.10.4:8787';
 let BASE = DEFAULT_SERVER;
 
 export async function loadServer(): Promise<string> {
-  BASE = (await SecureStore.getItemAsync(SERVER_KEY)) ?? DEFAULT_SERVER;
+  if (LAB) BASE = (await SecureStore.getItemAsync(SERVER_KEY)) ?? DEFAULT_SERVER;
   return BASE;
 }
 
@@ -90,7 +91,7 @@ export type ServerMatch = { id: string; person_ref: string; matched_at: string; 
 
 export const api = {
   authMode: () => call<{ mode: 'otp' | 'open' }>('GET', '/v1/auth/mode'),
-  /** TESTING ONLY: works only when the server runs with QPID_AUTH=open. */
+  /** LAB ONLY: works only when the server runs with QPID_AUTH=open. */
   openLogin: (phone: string, platform: string) =>
     call<{ token: string; user_id: string; new_user: boolean }>('POST', '/v1/auth/open', { phone, platform }),
   startOtp: (phone: string) => call<{ sent: boolean }>('POST', '/v1/auth/otp/start', { phone }),

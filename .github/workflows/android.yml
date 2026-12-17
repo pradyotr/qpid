@@ -1,4 +1,5 @@
-name: Android
+# Builds the lab app (testing). The published app is built by release.yml.
+name: Android lab
 
 on:
   push:
@@ -14,6 +15,7 @@ jobs:
   build-apk:
     runs-on: ubuntu-latest
     env:
+      EXPO_PUBLIC_VARIANT: lab
       # The server address holds a secret path, and this repo is public.
       EXPO_PUBLIC_API_URL: ${{ secrets.QPID_API_URL }}
     defaults:

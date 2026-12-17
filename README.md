@@ -19,4 +19,6 @@ npx expo start --dev-client
 
 OTP codes are printed in the server log: `docker compose logs -f server`.
 
+Two apps come from this code: **qpid lab** for testing and **qpid** for the Play Store. See `deploy/RELEASING.md`.
+
 See `CLAUDE.md` for the design, the privacy model and the decisions made so far.

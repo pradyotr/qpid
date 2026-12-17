@@ -2,21 +2,14 @@
   "expo": {
     "name": "qpid",
     "slug": "qpid",
-    "scheme": "qpid",
     "version": "0.1.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "com.pradyotr.qpid",
       "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false,
-        "NSAppTransportSecurity": {
-          "NSAllowsArbitraryLoads": true,
-          "NSAllowsLocalNetworking": true
-        },
-        "NSLocalNetworkUsageDescription": "qpid talks to your test server on this Wi-Fi network."
+        "ITSAppUsesNonExemptEncryption": false
       }
     },
     "android": {
@@ -27,7 +20,6 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.pradyotr.qpid",
       "permissions": [
         "android.permission.READ_CONTACTS"
       ],
@@ -78,16 +70,7 @@
         }
       ],
       "expo-font",
-      "expo-localization",
-      [
-        "expo-build-properties",
-        {
-          "android": {
-            "usesCleartextTraffic": true,
-            "useLegacyPackaging": true
-          }
-        }
-      ]
+      "expo-localization"
     ],
     "experiments": {
       "typedRoutes": false

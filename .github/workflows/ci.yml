@@ -1,7 +1,9 @@
 name: ci
 on:
   push:
+    branches: ["**"] # not tags: release.yml runs this workflow itself
   pull_request:
+  workflow_call:
 
 jobs:
   server:
@@ -45,3 +47,14 @@ jobs:
       - run: npm ci --legacy-peer-deps
       - run: npx tsc --noEmit
       - run: npx expo-doctor
+        env:
+          # This check fails whenever Expo publishes a patch, which must not block a release.
+          # Run `npx expo install --check` by hand to update.
+          EXPO_DOCTOR_SKIP_DEPENDENCY_VERSION_CHECK: 1
+      - name: The store app has no bottle screens and no test tools
+        env:
+          EXPO_PUBLIC_VARIANT: store
+          EXPO_PUBLIC_API_URL: https://store.invalid
+        run: |
+          npx expo export --platform android --no-bytecode --output-dir "$RUNNER_TEMP/store"
+          bash scripts/check-store-bundle.sh "$(find "$RUNNER_TEMP/store/_expo" -name '*.js')"

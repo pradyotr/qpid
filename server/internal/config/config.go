@@ -9,14 +9,15 @@ import (
 
 // Config holds the server settings.
 type Config struct {
-	Addr           string // QPID_ADDR, default :8080
-	DatabaseURL    string // QPID_DATABASE_URL
-	Peppers        string // QPID_PEPPERS, "1:BASE64[,2:BASE64]". Production: load from KMS.
-	PepperCurrent  int    // QPID_PEPPER_CURRENT, default 1
-	Auth           string // QPID_AUTH: "otp" (default) or "open" (TESTING ONLY: phone number, no code)
-	SMS            string // QPID_SMS: "log" (dev) — real providers to come
-	Push           string // QPID_PUSH: "log" or "expo"
-	TrustProxy     bool   // QPID_TRUST_PROXY: read the client IP from X-Forwarded-For
+	Addr          string // QPID_ADDR, default :8080
+	Lab           bool   // QPID_ENV: "lab" turns on unapproved features and allows the test settings. Default "production"
+	DatabaseURL   string // QPID_DATABASE_URL
+	Peppers       string // QPID_PEPPERS, "1:BASE64[,2:BASE64]". Production: load from KMS.
+	PepperCurrent int    // QPID_PEPPER_CURRENT, default 1
+	Auth          string // QPID_AUTH: "otp" (default) or "open" (lab only: phone number, no code)
+	SMS           string // QPID_SMS: "log" (lab only) — real providers to come
+	Push          string // QPID_PUSH: "log" or "expo"
+	TrustProxy    bool   // QPID_TRUST_PROXY: read the client IP from X-Forwarded-For
 }
 
 // Load reads the environment.
@@ -37,6 +38,20 @@ func Load() (Config, error) {
 			return c, errors.New("QPID_PEPPER_CURRENT must be a number")
 		}
 		c.PepperCurrent = n
+	}
+	// Production is the default, so that a server with a missing setting stops instead of running open.
+	switch v := env("QPID_ENV", "production"); v {
+	case "lab":
+		c.Lab = true
+	case "production":
+		if c.Auth != "otp" {
+			return c, errors.New(`QPID_AUTH must be "otp" in production. For a test server, set QPID_ENV=lab`)
+		}
+		if c.SMS == "log" {
+			return c, errors.New("QPID_SMS=log writes phone numbers and codes to the log, so production refuses it. For a test server, set QPID_ENV=lab")
+		}
+	default:
+		return c, errors.New(`QPID_ENV must be "lab" or "production"`)
 	}
 	if c.Auth != "otp" && c.Auth != "open" {
 		return c, errors.New(`QPID_AUTH must be "otp" or "open"`)

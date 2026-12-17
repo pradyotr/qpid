@@ -1,10 +1,11 @@
-// Entry point. Sideloaded release builds have no console to read, so any JS
+// Entry point. Lab builds have no console to read, so any JS
 // error is shown on screen in an alert before the app can fail silently.
 // The handler is set with require(), not import, so that it runs before the app's code loads.
 const { Alert } = require('react-native');
 
 const previous = global.ErrorUtils && global.ErrorUtils.getGlobalHandler();
-if (global.ErrorUtils) {
+// The published app leaves errors to the system. EXPO_PUBLIC_VARIANT: see src/lib/variant.ts.
+if (process.env.EXPO_PUBLIC_VARIANT !== 'store' && global.ErrorUtils) {
   global.ErrorUtils.setGlobalHandler((error, isFatal) => {
     try {
       const message = String((error && error.message) || error);

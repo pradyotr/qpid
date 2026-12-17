@@ -62,19 +62,29 @@ throw a "message in a bottle" to a random user. There is no live chat.
     sharpie, Kashmiri mashq, Kalam).
   - It needs a dev build (SQLCipher and push don't work in Expo Go): `npx eas-cli build --profile development`.
 
-## Device testing (current phase)
-- `QPID_AUTH=open` (set in docker-compose.yml): sign in with only a phone number, no OTP.
-  The app asks `GET /v1/auth/mode` and uses `POST /v1/auth/open`. **Set it back to `otp` before real users.**
-- Test builds allow plain HTTP (`NSAllowsArbitraryLoads`, Android `usesCleartextTraffic`), and the
+## Two apps, one codebase (decided 2026-12-17)
+- **qpid lab** (`com.pradyotr.qpid.lab`, testing, every feature) and **qpid** (`com.pradyotr.qpid`, Play Store, approved
+  features only). Never fork the code. Release steps and one-time setup: `deploy/RELEASING.md`.
+- App: `EXPO_PUBLIC_VARIANT` = `lab` (default) or `store`. `app/app.config.js` holds the differences, `app.json` what they share.
+  In code use `LAB` and the feature flags from `app/src/lib/variant.ts`. Unapproved screens are also cut out in `metro.config.js`.
+- Server: `QPID_ENV` = `production` (default) or `lab`. Production refuses open sign-in, `QPID_SMS=log` and bottles.
+- Work on a short branch and merge into `main` when `ci` passes. `main` builds lab. A tag like `v1.0.0` builds the store app.
+- Deploy the server before the app, and keep it working with older app versions.
+
+## Device testing (qpid lab)
+- `QPID_AUTH=open` (set in docker-compose.yml, needs `QPID_ENV=lab`): sign in with only a phone number, no OTP.
+  The app asks `GET /v1/auth/mode` and uses `POST /v1/auth/open`.
+- Lab builds allow plain HTTP (`NSAllowsArbitraryLoads`, Android `usesCleartextTraffic`), and the
   server address can be edited on the welcome screen (default `EXPO_PUBLIC_API_URL`: the GitHub secret
-  `QPID_API_URL` in CI, the gitignored `app/.env.local` here). Remove both before release.
+  `QPID_API_URL` in CI, the gitignored `app/.env.local` here). Store builds have neither.
 - iPhone: `.github/workflows/ios.yml` → `qpid-ipa` artifact (unsigned, push entitlement stripped) → AltStore.
   A free Apple ID has no push, so home refreshes when the app returns to the foreground.
   AltStore's 3-app limit is already full with Hisaab + Ancient: remove one to install qpid.
 - Android: `.github/workflows/android.yml` → `qpid-apk` (signed with the debug key).
 
 ## Deployment
-- The backend runs on the Ancient app's Google Cloud VM, behind its Caddy, under a secret URL path. See `deploy/README.md`.
+- The lab backend runs on the Ancient app's Google Cloud VM, behind its Caddy, under a secret URL path. See `deploy/README.md`.
+- Production gets its own server, database and pepper: `deploy/production/`. Not deployed yet.
 - CI artifacts are encrypted, because they contain the address. `bash scripts/get-builds.sh` downloads the newest
   builds and opens them into `builds/`. It reads `QPID_BUILD_PASSWORD` from the gitignored `.env.local`.
 - The GitHub repo is public: never commit the full server address while `QPID_AUTH=open`.
@@ -88,7 +98,7 @@ throw a "message in a bottle" to a random user. There is no live chat.
 
 ## Not done yet
 - Moderation for bottles: the server can't read pages, so a report has no content. Decide this before a public launch.
-- A real OTP provider, Apple and Google store accounts, and an EAS project id (`npx eas-cli init`, needed for push).
+- A real OTP provider (the production server refuses to start without one), Apple and Google store accounts, and an EAS project id (`npx eas-cli init`, needed for push).
 - Recycled numbers: whoever verifies a number gets that account. Plan: start a fresh account if the old one has been inactive for 6 months or more.
 - Production pepper in a KMS, hosting, TLS, App Attest / Play Integrity.
 - Encrypted backup (v1.1).

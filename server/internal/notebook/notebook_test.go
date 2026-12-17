@@ -269,3 +269,20 @@ func TestMatchNotebook(t *testing.T) {
 	_, err = s.Add(ctx, b, n.ID, entry(102, 101))
 	want(t, err, ErrEnded)
 }
+
+func TestBottlesOff(t *testing.T) {
+	s := setup(t)
+	s.NoBottles = true
+	a := newUser(t, s, 1)
+	newUser(t, s, 2)
+	_, err := s.Draw(ctx, a)
+	want(t, err, ErrBottlesOff)
+	var bottle, match int
+	if err := s.DB.QueryRow(ctx, `SELECT count(*) FILTER (WHERE purpose = 'bottle'), count(*) FILTER (WHERE purpose = 'match')
+		FROM user_keys`).Scan(&bottle, &match); err != nil {
+		t.Fatal(err)
+	}
+	if bottle != 0 || match != 2 {
+		t.Fatalf("saved %d bottle keys and %d match keys, want 0 and 2", bottle, match)
+	}
+}

@@ -43,6 +43,7 @@ var (
 	ErrBadEntry    = errors.New("that page can't be sent")
 	ErrTooMany     = errors.New("that's a lot for one day, try again tomorrow")
 	ErrBottleAtSea = errors.New("your bottle is still out at sea")
+	ErrBottlesOff  = errors.New("messages in a bottle are not here yet")
 )
 
 var uuidRe = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
@@ -51,6 +52,8 @@ var uuidRe = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[
 type Service struct {
 	DB      *pgxpool.Pool
 	Limiter *ratelimit.Limiter
+	// NoBottles refuses new bottles and keeps everyone away from the sea.
+	NoBottles bool
 }
 
 // Notebook is how the API shows a notebook to one of its two writers.
@@ -62,7 +65,7 @@ type Notebook struct {
 	ReadSeq    int       `json:"read_seq"`
 	LastMine   bool      `json:"last_mine"`
 	Ended      bool      `json:"ended"`
-	Thrown     bool      `json:"thrown"` // a bottle that I threw, not one that washed up for me
+	Thrown     bool      `json:"thrown"`   // a bottle that I threw, not one that washed up for me
 	PeerKey    []byte    `json:"peer_key"` // base64 in JSON; null if they have no key
 	CreatedAt  time.Time `json:"created_at"`
 	UpdatedAt  time.Time `json:"updated_at"`
@@ -105,6 +108,14 @@ func (s *Service) SetKeys(ctx context.Context, userID string, bottle, match []by
 	if len(bottle) != 32 || len(match) != 32 {
 		return ErrBadEntry
 	}
+	// The app sends its keys again on every start, so the bottle keys arrive once bottles are allowed.
+	if s.NoBottles {
+		_, err := s.DB.Exec(ctx, `
+			INSERT INTO user_keys (user_id, purpose, public_key) VALUES ($1, 'match', $2)
+			ON CONFLICT (user_id, purpose) DO UPDATE SET public_key = EXCLUDED.public_key, updated_at = now()`,
+			userID, match)
+		return err
+	}
 	_, err := s.DB.Exec(ctx, `
 		INSERT INTO user_keys (user_id, purpose, public_key) VALUES ($1, 'bottle', $2), ($1, 'match', $3)
 		ON CONFLICT (user_id, purpose) DO UPDATE SET public_key = EXCLUDED.public_key, updated_at = now()`,
@@ -115,6 +126,9 @@ func (s *Service) SetKeys(ctx context.Context, userID string, bottle, match []by
 // Draw picks a random reader for a new bottle. The bottle stays invisible to them
 // until its first entry arrives: the phone needs their key to encrypt it.
 func (s *Service) Draw(ctx context.Context, userID string) (Notebook, error) {
+	if s.NoBottles {
+		return Notebook{}, ErrBottlesOff
+	}
 	if err := s.allow(ctx, "bottle:"+userID, DailyThrows); err != nil {
 		return Notebook{}, err
 	}

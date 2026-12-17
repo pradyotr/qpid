@@ -5,6 +5,7 @@ import { router } from 'expo-router';
 import { api, ApiError, currentServer, setServer } from '../../lib/api';
 import { registerForPush } from '../../lib/push';
 import { useSession } from '../../lib/session';
+import { LAB } from '../../lib/variant';
 import { deviceCountry, normalize } from '../../lib/phone';
 import { Body, Hand, PillButton } from '../../components/ui';
 import { colors, fonts, radius } from '../../theme';
@@ -33,10 +34,9 @@ export default function Welcome() {
     setBusy(true);
     setError('');
     try {
-      if (server !== currentServer()) await setServer(server);
-      const { mode } = await api.authMode();
-      if (mode === 'open') {
-        // TESTING ONLY: the server trusts the number without a code.
+      if (LAB && server !== currentServer()) await setServer(server);
+      if (LAB && (await api.authMode()).mode === 'open') {
+        // LAB ONLY: the server trusts the number without a code.
         const res = await api.openLogin(phone, Platform.OS);
         await signIn(phone, res.token);
         registerForPush().catch(() => {});
@@ -87,7 +87,7 @@ export default function Welcome() {
           <Body soft style={{ textAlign: 'center', fontSize: 12.5 }}>
             your number is how friends already know you. qpid keeps only a scrambled fingerprint of it.
           </Body>
-          {showServer ? (
+          {!LAB ? null : showServer ? (
             <TextInput
               value={server}
               onChangeText={setServerText}

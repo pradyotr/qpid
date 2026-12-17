@@ -6,6 +6,7 @@ import { api, ApiError, currentServer } from '../lib/api';
 import { wipeLocal } from '../lib/db';
 import { pretty } from '../lib/phone';
 import { useMyPhone, useSession } from '../lib/session';
+import { BOTTLES, LAB } from '../lib/variant';
 import { Body, Card, Hand, PillButton } from '../components/ui';
 import { colors, fonts, radius } from '../theme';
 
@@ -88,8 +89,8 @@ export default function Settings() {
         <Card style={{ gap: 8 }}>
           <Text style={styles.label}>your privacy, in plain words</Text>
           <Body soft style={{ fontSize: 14 }}>
-            • your letters stay on this phone, encrypted, unless you share one or put it in a bottle.{'\n'}
-            • shared notebooks and bottles are locked on your phone. only the other person can open them, not qpid.{'\n'}
+            • your letters stay on this phone, encrypted, unless you share one{BOTTLES ? ' or put it in a bottle' : ''}.{'\n'}
+            • shared notebooks{BOTTLES ? ' and bottles' : ''} are locked on your phone. only the other person can open them, not qpid.{'\n'}
             • your contacts never leave this phone.{'\n'}
             • qpid's server only sees scrambled fingerprints of numbers, never names.{'\n'}
             • a match only tells you both that you're thinking of each other. nothing else.
@@ -99,7 +100,7 @@ export default function Settings() {
         <Card style={{ gap: 4 }}>
           <Text style={styles.label}>signed in as</Text>
           <Body>{phone ? pretty(phone) : ''}</Body>
-          <Body soft style={{ fontSize: 12 }}>server: {currentServer().replace(/^(https?:\/\/[^/]+).*$/, '$1')}</Body>
+          {LAB && <Body soft style={{ fontSize: 12 }}>server: {currentServer().replace(/^(https?:\/\/[^/]+).*$/, '$1')}</Body>}
         </Card>
 
         <PillButton kind="soft" label="sign out" onPress={logout} />

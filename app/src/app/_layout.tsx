@@ -10,6 +10,7 @@ import { Nunito_400Regular, Nunito_600SemiBold, Nunito_800ExtraBold } from '@exp
 import { SessionProvider, useSession } from '../lib/session';
 import { syncNotebooks } from '../lib/notebooks';
 import { syncFromServer } from '../lib/wishes';
+import { BOTTLES, LAB } from '../lib/variant';
 import { PhotoCutterProvider } from '../components/PhotoCutter';
 import { colors } from '../theme';
 import '../lib/push';
@@ -30,11 +31,13 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
     <View style={{ flex: 1, backgroundColor: colors.cream, paddingTop: 70, paddingHorizontal: 20 }}>
       <Text style={{ fontSize: 22, fontWeight: '700', color: colors.wax, marginBottom: 8 }}>qpid tripped over something</Text>
       <Text style={{ fontSize: 14, color: colors.ink, marginBottom: 12 }}>
-        Please screenshot this and send it over. Tap the button below to try again.
+        {LAB
+          ? 'Please screenshot this and send it over. Tap the button below to try again.'
+          : 'Your letters are still on this phone. Tap the button below to try again.'}
       </Text>
       <ScrollView style={{ flex: 1 }}>
-        <Text selectable style={{ fontSize: 15, fontWeight: '600', color: colors.ink }}>{error.message}</Text>
-        <Text selectable style={{ fontSize: 11, color: colors.inkSoft, marginTop: 10 }}>{String(error.stack ?? '').slice(0, 3000)}</Text>
+        {LAB && <Text selectable style={{ fontSize: 15, fontWeight: '600', color: colors.ink }}>{error.message}</Text>}
+        {LAB && <Text selectable style={{ fontSize: 11, color: colors.inkSoft, marginTop: 10 }}>{String(error.stack ?? '').slice(0, 3000)}</Text>}
       </ScrollView>
       <Text onPress={retry} style={{ fontSize: 17, fontWeight: '700', color: colors.ink, textAlign: 'center', padding: 20 }}>
         try again
@@ -84,7 +87,7 @@ function Navigator() {
         .then(() => router.push(`/notebook/${id}`));
       return;
     }
-    if (type === 'bottle') {
+    if (BOTTLES && type === 'bottle') {
       Notifications.clearLastNotificationResponse();
       router.push('/shore');
       return;
@@ -115,8 +118,10 @@ function Navigator() {
         <Stack.Screen name="write/[ref]" options={{ gestureEnabled: false }} />
         <Stack.Screen name="note/[id]" />
         <Stack.Screen name="match/[id]" options={{ animation: 'fade', gestureEnabled: false }} />
-        <Stack.Screen name="shore" />
-        <Stack.Screen name="bottle/new" options={{ gestureEnabled: false }} />
+        <Stack.Protected guard={BOTTLES}>
+          <Stack.Screen name="shore" />
+          <Stack.Screen name="bottle/new" options={{ gestureEnabled: false }} />
+        </Stack.Protected>
         <Stack.Screen name="notebook/[id]" options={{ gestureEnabled: false }} />
         <Stack.Screen name="settings" />
       </Stack.Protected>

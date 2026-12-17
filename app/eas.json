@@ -4,14 +4,13 @@
     "development": {
       "developmentClient": true,
       "distribution": "internal",
-      "env": { "EXPO_PUBLIC_API_URL": "http://10.0.2.2:8787" },
+      "env": { "EXPO_PUBLIC_VARIANT": "lab", "EXPO_PUBLIC_API_URL": "http://10.0.2.2:8787" },
       "android": { "buildType": "apk" }
     },
     "preview": {
       "distribution": "internal",
+      "env": { "EXPO_PUBLIC_VARIANT": "lab" },
       "android": { "buildType": "apk" }
-    },
-    "production": { "autoIncrement": true }
-  },
-  "submit": { "production": {} }
+    }
+  }
 }

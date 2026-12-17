@@ -78,7 +78,7 @@ func run() error {
 			DB:         pool,
 			Auth:       &auth.Service{DB: pool, Keys: keys, SMS: sms, Limiter: limiter},
 			Matching:   &matching.Service{DB: pool, Keys: keys, Limiter: limiter},
-			Notebooks:  &notebook.Service{DB: pool, Limiter: limiter},
+			Notebooks:  &notebook.Service{DB: pool, Limiter: limiter, NoBottles: !cfg.Lab},
 			TrustProxy: cfg.TrustProxy,
 			OpenAuth:   cfg.Auth == "open",
 		}).Routes(),
@@ -90,7 +90,7 @@ func run() error {
 
 	errc := make(chan error, 1)
 	go func() {
-		slog.Info("qpid listening", "addr", cfg.Addr)
+		slog.Info("qpid listening", "addr", cfg.Addr, "lab", cfg.Lab)
 		errc <- srv.ListenAndServe()
 	}()
 	select {

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds app/build/qpid.ipa for AltStore. Runs on macOS only (GitHub Actions runner).
+# Builds app/build/qpid.ipa (the lab app) for AltStore. Runs on macOS only (GitHub Actions runner).
 #
 # The .ipa is ad-hoc signed ("-"), so it can't be installed as it is. AltStore re-signs it with your Apple ID.
 # Free Apple IDs can't use push notifications, so the push entitlement is removed.
@@ -8,7 +8,10 @@ cd "$(dirname "$0")/.."
 
 npx expo prebuild --platform ios --clean
 
-ENT="ios/qpid/qpid.entitlements"
+# Expo names the Xcode project after the app ("qpid lab" becomes "qpidlab").
+PROJECT=$(basename ios/*.xcodeproj .xcodeproj)
+
+ENT="ios/$PROJECT/$PROJECT.entitlements"
 if [ -f "$ENT" ]; then
   /usr/libexec/PlistBuddy -c "Delete :aps-environment" "$ENT" 2>/dev/null || true
 fi
@@ -16,8 +19,8 @@ fi
 mkdir -p build
 set +e
 xcodebuild \
-  -workspace ios/qpid.xcworkspace \
-  -scheme qpid \
+  -workspace "ios/$PROJECT.xcworkspace" \
+  -scheme "$PROJECT" \
   -configuration Release \
   -sdk iphoneos \
   -destination 'generic/platform=iOS' \
@@ -34,7 +37,7 @@ if [ -n "${EXPO_PUBLIC_API_URL:-}" ]; then
 fi
 grep -E "error:|BUILD (SUCCEEDED|FAILED)" build/xcodebuild.log | tail -40 || true
 
-APP="build/DerivedData/Build/Products/Release-iphoneos/qpid.app"
+APP="build/DerivedData/Build/Products/Release-iphoneos/$PROJECT.app"
 if [ $STATUS -ne 0 ] || [ ! -d "$APP" ]; then
   echo "Build failed. Full log: app/build/xcodebuild.log"
   exit 1

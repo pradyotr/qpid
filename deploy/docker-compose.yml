@@ -35,6 +35,7 @@ services:
       QPID_PEPPERS: ${QPID_PEPPERS:?}
       # TESTING ONLY: no OTP. Caddy serves the API only under the secret path in .env.
       QPID_AUTH: open
+      QPID_ENV: lab
       QPID_SMS: log
       QPID_PUSH: log
       QPID_TRUST_PROXY: "true"

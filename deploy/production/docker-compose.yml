@@ -1,0 +1,53 @@
+# The production server, for the published app. It has its own machine, database and pepper.
+# Settings come from .env next to this file (see .env.example). Guide: deploy/RELEASING.md
+name: qpid-production
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "5" }
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: qpid
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?}
+      POSTGRES_DB: qpid
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    logging: *logging
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U qpid"]
+      interval: 30s
+      start_period: 30s
+      start_interval: 1s
+
+  server:
+    image: qpid-server:${QPID_VERSION:?} # the released tag, so that going back is one edit
+    pull_policy: never
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      # Production refuses to start with open sign-in or with codes in the log, and it refuses bottles.
+      QPID_ENV: production
+      QPID_DATABASE_URL: postgres://qpid:${DB_PASSWORD:?}@db:5432/qpid?sslmode=disable
+      QPID_PEPPERS: ${QPID_PEPPERS:?}
+      QPID_AUTH: otp
+      QPID_SMS: ${QPID_SMS:?}
+      QPID_PUSH: expo
+      QPID_TRUST_PROXY: "true"
+    logging: *logging
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on: [server]
+    command: caddy reverse-proxy --from ${QPID_DOMAIN:?} --to server:8080
+    ports: ["80:80", "443:443"]
+    volumes: ["caddy:/data"]
+    logging: *logging
+
+volumes:
+  pgdata:
+  caddy:

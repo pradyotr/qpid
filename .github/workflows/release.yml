@@ -1,0 +1,96 @@
+# Builds the published app from a version tag, then waits for approval and uploads it to Google Play.
+# How to release, and the one-time setup: deploy/RELEASING.md
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  test:
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    environment: store-build # its secrets can be read only from v* tags
+    env:
+      EXPO_PUBLIC_VARIANT: store
+      EXPO_PUBLIC_API_URL: ${{ vars.STORE_API_URL }}
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read the version from the tag
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]{1,2}\.[0-9]{1,2}$ ]] || { echo "Tag must look like v1.0.0"; exit 1; }
+          echo "QPID_VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - run: npm ci --legacy-peer-deps
+      - name: Generate the native project
+        run: npx expo prebuild --platform android --clean
+      - name: Build the signed aab
+        working-directory: app/android
+        env:
+          KEYSTORE_BASE64: ${{ secrets.UPLOAD_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.UPLOAD_KEYSTORE_PASSWORD }}
+        run: |
+          [ -n "$KEYSTORE_BASE64" ] || { echo "UPLOAD_KEYSTORE_BASE64 is not set"; exit 1; }
+          keystore="$RUNNER_TEMP/upload.p12"
+          trap 'rm -f "$keystore"' EXIT
+          base64 -d <<< "$KEYSTORE_BASE64" > "$keystore"
+          # These properties replace the template's debug key.
+          ./gradlew --no-daemon bundleRelease \
+            -Pandroid.injected.signing.store.file="$keystore" \
+            -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
+            -Pandroid.injected.signing.key.alias=upload \
+            -Pandroid.injected.signing.key.password="$KEYSTORE_PASSWORD"
+      - name: Check the aab
+        working-directory: app/android/app/build/outputs/bundle/release
+        run: |
+          jarsigner -verify app-release.aab | grep -q "jar verified" || { echo "The aab is not signed"; exit 1; }
+          cert=$(keytool -printcert -jarfile app-release.aab)
+          if grep -q "CN=Android Debug" <<< "$cert"; then echo "The aab is signed with the debug key"; exit 1; fi
+          unzip -p app-release.aab base/assets/index.android.bundle > "$RUNNER_TEMP/index.android.bundle"
+          bash "$GITHUB_WORKSPACE/app/scripts/check-store-bundle.sh" "$RUNNER_TEMP/index.android.bundle"
+          mv app-release.aab "qpid-$QPID_VERSION.aab"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qpid-aab
+          path: app/android/app/build/outputs/bundle/release/qpid-*.aab
+          if-no-files-found: error
+          retention-days: 90
+
+  upload:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: play-store # waits here for approval
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: qpid-aab
+      # A draft on the internal testing track. You roll it out, and promote it to production, in Play Console.
+      - uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.pradyotr.qpid
+          releaseFiles: qpid-*.aab
+          track: internal
+          status: draft

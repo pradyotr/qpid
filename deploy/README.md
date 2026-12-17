@@ -1,4 +1,6 @@
-# qpid on Google Cloud
+# The lab (test) server on Google Cloud
+
+This server is for the qpid lab app only. For the published app see `RELEASING.md` and `production/`.
 
 qpid shares the e2-micro VM `ancient-replay-viewer` (us-west1-b) with the Ancient backend.
 
@@ -16,4 +18,6 @@ qpid shares the e2-micro VM `ancient-replay-viewer` (us-west1-b) with the Ancien
 
 1. Build: `docker build --platform linux/amd64 -t qpid-server:latest server`
 2. Copy: `docker save qpid-server:latest | gzip | <ssh to the VM> 'gunzip | sudo docker load'`
-3. On the VM: `cd ~/qpid && sudo docker compose up -d`
+3. If `deploy/docker-compose.yml` changed, copy it to `~/qpid/` too. It must contain `QPID_ENV: lab`:
+   without it the server starts as production and refuses `QPID_AUTH=open`.
+4. On the VM: `cd ~/qpid && sudo docker compose up -d`
