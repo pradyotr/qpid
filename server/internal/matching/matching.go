@@ -5,7 +5,7 @@
 //   - A has an active wish that targets one of B's verified phone hashes,
 //   - B has an active wish that targets one of A's verified phone hashes,
 //   - both wishes are active at the same moment (each one lasts the owner's
-//     match window, 30 days by default),
+//     window, which their account level sets),
 //   - neither user has blocked the other.
 //
 // Only a user action can start a match check (making or refreshing a wish).
@@ -23,15 +23,13 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/pradyotr/qpid/server/internal/account"
 	"github.com/pradyotr/qpid/server/internal/hashing"
 	"github.com/pradyotr/qpid/server/internal/phone"
 	"github.com/pradyotr/qpid/server/internal/ratelimit"
 )
 
 const (
-	// WishCap is how many wishes may be active at once. A low cap makes each wish
-	// meaningful and stops "fishing" (wishing for everyone to see who wishes back).
-	WishCap = 3
 	// MaxPhonesPerWish bounds how many numbers one person can have.
 	MaxPhonesPerWish = 5
 	// Cooldown applies after you withdraw a wish, before you can wish for that person again.
@@ -41,6 +39,7 @@ const (
 )
 
 var (
+	ErrNeedsProfile    = errors.New("make a profile to send wishes")
 	ErrCapReached      = errors.New("all your wishes are already in fate's hands")
 	ErrCooldown        = errors.New("you withdrew a wish for this person recently")
 	ErrAlreadyMatched  = errors.New("you have already matched with this person")
@@ -109,11 +108,17 @@ func (s *Service) MakeWish(ctx context.Context, userID, personRef string, phones
 	defer tx.Rollback(ctx) //nolint:errcheck
 
 	// 1. Lock my user row: this serializes my own wish writes (cap check).
-	var windowDays int
-	if err := tx.QueryRow(ctx,
-		"SELECT match_window_days FROM users WHERE id = $1 FOR UPDATE", userID,
-	).Scan(&windowDays); err != nil {
+	if _, err := tx.Exec(ctx, "SELECT 1 FROM users WHERE id = $1 FOR UPDATE", userID); err != nil {
 		return Result{}, err
+	}
+	// A low cap makes each wish meaningful and stops "fishing" (wishing for everyone to see who wishes back).
+	level, err := account.LevelOf(ctx, tx, userID)
+	if err != nil {
+		return Result{}, err
+	}
+	limits := level.Limits()
+	if limits.WishCap == 0 {
+		return Result{}, ErrNeedsProfile
 	}
 
 	mine, err := myHashes(ctx, tx, userID)
@@ -168,14 +173,14 @@ func (s *Service) MakeWish(ctx context.Context, userID, personRef string, phones
 	case err == nil:
 		if _, err := tx.Exec(ctx, `
 			UPDATE intents SET refreshed_at = now(), expires_at = now() + make_interval(days => $2)
-			WHERE id = $1`, intentID, windowDays); err != nil {
+			WHERE id = $1`, intentID, limits.WindowDays); err != nil {
 			return Result{}, err
 		}
 		if _, err := tx.Exec(ctx, "DELETE FROM intent_targets WHERE intent_id = $1", intentID); err != nil {
 			return Result{}, err
 		}
 	case errors.Is(err, pgx.ErrNoRows):
-		intentID, err = s.newIntent(ctx, tx, userID, personRef, targets, windowDays)
+		intentID, err = s.newIntent(ctx, tx, userID, personRef, targets, limits)
 		if err != nil {
 			return Result{}, err
 		}
@@ -248,7 +253,7 @@ func (s *Service) MakeWish(ctx context.Context, userID, personRef string, phones
 	return res, nil
 }
 
-func (s *Service) newIntent(ctx context.Context, tx pgx.Tx, userID, personRef string, targets [][]byte, windowDays int) (string, error) {
+func (s *Service) newIntent(ctx context.Context, tx pgx.Tx, userID, personRef string, targets [][]byte, limits account.Limits) (string, error) {
 	var cooling bool
 	if err := tx.QueryRow(ctx, `
 		SELECT EXISTS (
@@ -270,7 +275,7 @@ func (s *Service) newIntent(ctx context.Context, tx pgx.Tx, userID, personRef st
 	).Scan(&active); err != nil {
 		return "", err
 	}
-	if active >= WishCap {
+	if active >= limits.WishCap {
 		return "", ErrCapReached
 	}
 
@@ -278,7 +283,7 @@ func (s *Service) newIntent(ctx context.Context, tx pgx.Tx, userID, personRef st
 	err := tx.QueryRow(ctx, `
 		INSERT INTO intents (owner_id, person_ref, expires_at)
 		VALUES ($1, $2, now() + make_interval(days => $3))
-		RETURNING id::text`, userID, personRef, windowDays,
+		RETURNING id::text`, userID, personRef, limits.WindowDays,
 	).Scan(&id)
 	return id, err
 }

@@ -1,5 +1,5 @@
-// Package auth signs users in with a phone OTP and issues opaque session tokens.
-// The phone number is the account. qpid stores only its keyed hash.
+// Package auth signs users in and issues opaque session tokens. The app uses a phone OTP
+// (qpid stores only the keyed hash of the number). The website uses password.go.
 package auth
 
 import (
@@ -98,7 +98,7 @@ func (s *Service) StartOTP(ctx context.Context, e164, ip string) error {
 
 // Session is what a successful sign-in returns.
 type Session struct {
-	Token   string `json:"token"`
+	Token   string `json:"token,omitempty"` // a browser gets it as a cookie instead
 	UserID  string `json:"user_id"`
 	NewUser bool   `json:"new_user"`
 }
@@ -195,17 +195,25 @@ func (s *Service) signInPhone(ctx context.Context, tx pgx.Tx, ph []byte, platfor
 		return Session{}, err
 	}
 
+	if err := openSession(ctx, tx, &out, platform); err != nil {
+		return Session{}, err
+	}
+	return out, nil
+}
+
+// openSession adds a session for out.UserID and puts its token in out.
+func openSession(ctx context.Context, tx pgx.Tx, out *Session, platform string) error {
 	token, tokenHash, err := newToken()
 	if err != nil {
-		return Session{}, err
+		return err
 	}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO sessions (token_hash, user_id, platform) VALUES ($1, $2, $3)`,
 		tokenHash, out.UserID, platform); err != nil {
-		return Session{}, err
+		return err
 	}
 	out.Token = token
-	return out, nil
+	return nil
 }
 
 // Authenticate maps a bearer token to a user id.

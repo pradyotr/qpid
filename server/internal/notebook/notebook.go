@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"regexp"
+	"sort"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -35,14 +36,14 @@ const (
 
 var (
 	ErrNotFound    = errors.New("that notebook isn't here")
-	ErrEmptySea    = errors.New("nobody else is by the sea yet")
+	ErrEmptySea    = errors.New("nobody by the sea is free right now")
 	ErrNotYourTurn = errors.New("the bottle is still with them")
 	ErrEnded       = errors.New("this notebook is closed")
 	ErrNotReady    = errors.New("they need to open the newest qpid first")
 	ErrKeyChanged  = errors.New("encryption keys changed, please try again")
 	ErrBadEntry    = errors.New("that page can't be sent")
 	ErrTooMany     = errors.New("that's a lot for one day, try again tomorrow")
-	ErrBottleAtSea = errors.New("your bottle is still out at sea")
+	ErrBottleAtSea = errors.New("you already have a bottle")
 	ErrBottlesOff  = errors.New("messages in a bottle are not here yet")
 )
 
@@ -138,8 +139,13 @@ func (s *Service) Draw(ctx context.Context, userID string) (Notebook, error) {
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
 
-	if err := oneAtSea(ctx, tx, userID, ""); err != nil {
+	if err := lockBottles(ctx, tx, userID); err != nil {
 		return Notebook{}, err
+	}
+	if busy, err := hasBottle(ctx, tx, userID); err != nil {
+		return Notebook{}, err
+	} else if busy {
+		return Notebook{}, ErrBottleAtSea
 	}
 	// Bottles that were drawn earlier but never thrown are of no use.
 	if _, err := tx.Exec(ctx,
@@ -151,6 +157,7 @@ func (s *Service) Draw(ctx context.Context, userID string) (Notebook, error) {
 		INSERT INTO notebooks (kind, user_a, user_b)
 		SELECT 'bottle', $1, k.user_id FROM user_keys k
 		WHERE k.purpose = 'bottle' AND k.user_id <> $1
+		  AND NOT EXISTS (SELECT 1 FROM notebooks n WHERE (n.user_a = k.user_id OR n.user_b = k.user_id) AND `+openBottle+`)
 		  AND NOT EXISTS (SELECT 1 FROM notebook_reports r
 			WHERE (r.reporter_id = $1 AND r.reported_id = k.user_id)
 			   OR (r.reporter_id = k.user_id AND r.reported_id = $1))
@@ -292,8 +299,19 @@ func (s *Service) Add(ctx context.Context, userID, id string, in NewEntry) (Note
 		return Notebook{}, ErrNotYourTurn
 	}
 	if kind == KindBottle && count == 0 {
-		if err := oneAtSea(ctx, tx, userID, id); err != nil {
+		if err := lockBottles(ctx, tx, userID, peer); err != nil {
 			return Notebook{}, err
+		}
+		if busy, err := hasBottle(ctx, tx, userID); err != nil {
+			return Notebook{}, err
+		} else if busy {
+			return Notebook{}, ErrBottleAtSea
+		}
+		// They got another bottle after the draw. The app draws again when it sees "not ready".
+		if busy, err := hasBottle(ctx, tx, peer); err != nil {
+			return Notebook{}, err
+		} else if busy {
+			return Notebook{}, ErrNotReady
 		}
 	}
 	var blocked bool
@@ -347,21 +365,26 @@ func (s *Service) Add(ctx context.Context, userID, id string, in NewEntry) (Note
 	return s.get(ctx, userID, id)
 }
 
-// oneAtSea refuses a new bottle while one that I threw is still open. The other
-// person may write back or not: to throw again, I let the old one drift away first.
-// The lock puts two throws at the same moment in order. except is the bottle being thrown now.
-func oneAtSea(ctx context.Context, tx pgx.Tx, userID, except string) error {
-	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('bottle:' || $1, 0))", userID); err != nil {
-		return err
-	}
-	var atSea bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM notebooks
-		WHERE user_a = $1 AND kind = 'bottle' AND entry_count > 0 AND ended_at IS NULL AND id::text <> $2)`,
-		userID, except).Scan(&atSea); err != nil {
-		return err
-	}
-	if atSea {
-		return ErrBottleAtSea
+// openBottle is the condition for a bottle that keeps its two writers busy: thrown, and not ended.
+const openBottle = "n.kind = 'bottle' AND n.entry_count > 0 AND n.ended_at IS NULL"
+
+// hasBottle tells if a user has an open bottle, thrown or found. Everyone has at most
+// one, and lets it drift away before the next one. Call lockBottles first.
+func hasBottle(ctx context.Context, tx pgx.Tx, userID string) (bool, error) {
+	var busy bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM notebooks n
+		WHERE (n.user_a = $1 OR n.user_b = $1) AND `+openBottle+`)`, userID).Scan(&busy)
+	return busy, err
+}
+
+// lockBottles puts throws that involve the same people in order. The locks are taken
+// in sorted order, so two people who throw to each other can't wait for each other forever.
+func lockBottles(ctx context.Context, tx pgx.Tx, userIDs ...string) error {
+	sort.Strings(userIDs)
+	for _, id := range userIDs {
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('bottle:' || $1, 0))", id); err != nil {
+			return err
+		}
 	}
 	return nil
 }

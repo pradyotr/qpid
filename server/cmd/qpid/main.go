@@ -75,12 +75,13 @@ func run() error {
 	srv := &http.Server{
 		Addr: cfg.Addr,
 		Handler: (&api.Server{
-			DB:         pool,
-			Auth:       &auth.Service{DB: pool, Keys: keys, SMS: sms, Limiter: limiter},
-			Matching:   &matching.Service{DB: pool, Keys: keys, Limiter: limiter},
-			Notebooks:  &notebook.Service{DB: pool, Limiter: limiter, NoBottles: !cfg.Lab},
-			TrustProxy: cfg.TrustProxy,
-			OpenAuth:   cfg.Auth == "open",
+			DB:            pool,
+			Auth:          &auth.Service{DB: pool, Keys: keys, SMS: sms, Limiter: limiter},
+			Matching:      &matching.Service{DB: pool, Keys: keys, Limiter: limiter},
+			Notebooks:     &notebook.Service{DB: pool, Limiter: limiter, NoBottles: !cfg.Lab},
+			TrustProxy:    cfg.TrustProxy,
+			OpenAuth:      cfg.Auth == "open",
+			SecureCookies: !cfg.Lab,
 		}).Routes(),
 		ReadHeaderTimeout: 5 * time.Second,
 		// Long enough for a page with photos on a slow phone connection.

@@ -100,7 +100,6 @@ export const api = {
   logout: () => call<void>('POST', '/v1/auth/logout'),
 
   me: () => call<Me>('GET', '/v1/me'),
-  setWindow: (days: number) => call<Me>('PATCH', '/v1/me', { match_window_days: days }),
   deleteAccount: () => call<void>('DELETE', '/v1/me'),
 
   makeWish: (personRef: string, phones: string[]) =>

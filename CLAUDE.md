@@ -7,13 +7,12 @@ their writer shares them. Matched people get a shared notebook. Anyone can also
 throw a "message in a bottle" to a random user. There is no live chat.
 
 ## Product decisions (made 2026-12-14)
-- **Phone numbers are the only identifier.** No Instagram, Facebook or X for now.
-  Their APIs don't expose friend lists anyway.
+- **Phone numbers are the only identifier in the app.** The website has its own accounts, see "Website first".
 - **Name-only people:** you can write to just a name (`phones: []`). Everything works except wishes and blocks, until
   you add a number (from contacts or typed). If that number already belongs to someone saved, the letters move to them.
-- **Wish cap: 3 active at once.** A wish = an intent on the server. Refreshing an
+- **Wish cap:** set by the account level, see "Website first". A wish = an intent on the server. Refreshing an
   active wish doesn't count against the cap.
-- **Match window:** 30 days by default. Each user can choose 7–90 days. Writing another
+- **Match window:** set by the account level. Users can't choose it. Writing another
   note with "send a wish" on refreshes the window. A match needs both wishes active at the same time.
 - **Diary-only mode:** a note can be saved without sending a wish.
 - **Diary letters live on the device only**, in encrypted SQLCipher, until their writer shares one. **v1.1:** optional
@@ -24,9 +23,27 @@ throw a "message in a bottle" to a random user. There is no live chat.
 - Once a pair has matched, further wishes between them are refused (`already_matched`).
 - Pushes never contain names or text. The app maps the match back to a name on the device.
 
+## Website first (decided 2026-12-17, being built)
+The website ships before the store app. It uses the same Expo code (react-native-web) and the same server.
+- **Levels** (`server/internal/account`): guest = bottles only. Profile (username + password) = 1 wish, 7 days.
+  Verified (email on the website, phone in the app) = 3 wishes, 30 days. Email is never required.
+- A guest is an anonymous account. Making a profile upgrades the same account, so its bottles stay.
+- **One password** signs in and opens the letters. It never reaches the server: the browser makes a sign-in key and a
+  vault key box from it (`0004_accounts.sql`). Losing both the password and the recovery code loses the letters for good.
+- A browser gets its session as an HttpOnly cookie (`platform: "web"`). The apps use a bearer token.
+- Letters, saved names and notebook keys sync as ciphertext that only the vault key opens. Browsers can't be trusted to keep them.
+- Profiles are public by choice: everyone, exact username only, or hidden. Never store the link between a profile and
+  its wish hash: with names in the database, a leak would show who wished for whom.
+- **Live:** one SSE connection per tab, an in-memory hub, and fetch after each event. Bottles go first to people who are online.
+- Notifications are only inside the site for now. Never hint at a wish that is not mutual.
+- **Before bottles go public:** reports that show the pages (the reporter's browser shares the key for that pair), bans,
+  a bot check, an admin page, no photos in bottles, 18+.
+- Order: accounts (done) → bottles live + moderation → guest web UI → letters, search, sync → email → launch. Instagram later, by a code in a DM.
+
 ## Notebooks (decided 2026-12-15)
 - A letter is a list of pages (`Page`: body, strokes, stickers). Positions are divided by the page width.
-- **Bottles:** the server picks a truly random reader. The two take turns in one notebook. Neither ever
+- **Bottles:** the server picks a random reader who is free. Everyone has **one open bottle at a time**, thrown or
+  found, and must let it drift away before the next one. The two take turns in one notebook. Neither ever
   learns who the other is, so the API must never return anything that identifies them. Either one can let
   the bottle drift away, or report it. A report keeps the pair apart.
 - **Match notebooks:** both can add at any time. "Share your letters" copies chosen diary letters into it.
@@ -38,7 +55,8 @@ throw a "message in a bottle" to a random user. There is no live chat.
 - Photos are cut on the phone, and only the cut-out is kept. Deleting an account deletes its notebooks for both people.
 
 ## Privacy model (don't break these)
-- The server never stores a raw phone number, name or readable letter. Identifiers are
+- The server never stores a raw phone number, a name you saved or a readable letter. The only names it has are the
+  profiles that people publish themselves. Identifiers are
   `HMAC-SHA256(pepper, "phone:<E.164>")`. The pepper is not in the DB (env now, KMS in prod).
   `key_version` columns exist for pepper rotation.
 - The address book is never uploaded. People are merged on the device (union-find

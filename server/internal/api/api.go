@@ -13,6 +13,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/pradyotr/qpid/server/internal/account"
 	"github.com/pradyotr/qpid/server/internal/auth"
 	"github.com/pradyotr/qpid/server/internal/matching"
 	"github.com/pradyotr/qpid/server/internal/notebook"
@@ -29,6 +30,8 @@ type Server struct {
 	// OpenAuth enables POST /v1/auth/open: sign in with only a phone number.
 	// TESTING ONLY. It must never be on in production.
 	OpenAuth bool
+	// SecureCookies keeps the session cookie off plain HTTP. Off only in the lab.
+	SecureCookies bool
 }
 
 type ctxKey struct{}
@@ -52,6 +55,7 @@ func (s *Server) Routes() http.Handler {
 	}
 	mux.HandleFunc("POST /v1/auth/otp/start", s.otpStart)
 	mux.HandleFunc("POST /v1/auth/otp/verify", s.otpVerify)
+	s.accountRoutes(mux)
 	mux.Handle("POST /v1/auth/logout", s.authed(s.logout))
 
 	mux.Handle("GET /v1/me", s.authed(s.getMe))
@@ -72,7 +76,9 @@ func (s *Server) Routes() http.Handler {
 
 	s.notebookRoutes(mux)
 
-	return logRequests(limitBody(mux))
+	// A browser adds the session cookie by itself, so refuse writes that another website starts.
+	// The apps send no Origin header, so this doesn't affect them.
+	return logRequests(http.NewCrossOriginProtection().Handler(limitBody(mux)))
 }
 
 // ---------- auth ----------
@@ -125,30 +131,36 @@ func (s *Server) openLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) logout(w http.ResponseWriter, r *http.Request, _ string) {
-	if err := s.Auth.Logout(r.Context(), bearer(r)); err != nil {
+	if err := s.Auth.Logout(r.Context(), sessionToken(r)); err != nil {
 		s.fail(w, err)
 		return
 	}
+	s.setCookie(w, "")
 	w.WriteHeader(http.StatusNoContent)
 }
 
 // ---------- me ----------
 
 type me struct {
-	UserID          string `json:"user_id"`
-	MatchWindowDays int    `json:"match_window_days"`
-	WishCap         int    `json:"wish_cap"`
-	ActiveWishes    int    `json:"active_wishes"`
+	UserID          string          `json:"user_id"`
+	Level           account.Level   `json:"level"`
+	Profile         *account.Public `json:"profile"` // null without one
+	MatchWindowDays int             `json:"match_window_days"`
+	WishCap         int             `json:"wish_cap"`
+	ActiveWishes    int             `json:"active_wishes"`
 }
 
 func (s *Server) loadMe(ctx context.Context, userID string) (me, error) {
-	out := me{UserID: userID, WishCap: matching.WishCap}
-	if err := s.DB.QueryRow(ctx, "SELECT match_window_days FROM users WHERE id = $1", userID).
-		Scan(&out.MatchWindowDays); err != nil {
-		return out, err
+	level, err := account.LevelOf(ctx, s.DB, userID)
+	if err != nil {
+		return me{}, err
 	}
-	n, err := s.Matching.ActiveCount(ctx, userID)
-	out.ActiveWishes = n
+	limits := level.Limits()
+	out := me{UserID: userID, Level: level, WishCap: limits.WishCap, MatchWindowDays: limits.WindowDays}
+	if out.Profile, err = account.Get(ctx, s.DB, userID); err != nil {
+		return me{}, err
+	}
+	out.ActiveWishes, err = s.Matching.ActiveCount(ctx, userID)
 	return out, err
 }
 
@@ -163,19 +175,18 @@ func (s *Server) getMe(w http.ResponseWriter, r *http.Request, userID string) {
 
 func (s *Server) patchMe(w http.ResponseWriter, r *http.Request, userID string) {
 	var in struct {
+		DisplayName *string `json:"display_name"`
+		Bio         *string `json:"bio"`
+		Visibility  *string `json:"visibility"`
+		// Older apps still send this. The level sets the window now, so it has no effect.
 		MatchWindowDays *int `json:"match_window_days"`
 	}
 	if !readJSON(w, r, &in) {
 		return
 	}
-	if in.MatchWindowDays != nil {
-		if *in.MatchWindowDays < 7 || *in.MatchWindowDays > 90 {
-			writeErr(w, http.StatusBadRequest, "bad_window", "match window must be between 7 and 90 days")
-			return
-		}
-		// Applies to wishes made or refreshed from now on.
-		if _, err := s.DB.Exec(r.Context(),
-			"UPDATE users SET match_window_days = $2 WHERE id = $1", userID, *in.MatchWindowDays); err != nil {
+	if in.DisplayName != nil || in.Bio != nil || in.Visibility != nil {
+		c := account.Change{DisplayName: in.DisplayName, Bio: in.Bio, Visibility: in.Visibility}
+		if err := account.Update(r.Context(), s.DB, userID, c); err != nil {
 			s.fail(w, err)
 			return
 		}
@@ -189,6 +200,7 @@ func (s *Server) deleteMe(w http.ResponseWriter, r *http.Request, userID string)
 		s.fail(w, err)
 		return
 	}
+	s.setCookie(w, "")
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -308,7 +320,7 @@ type authedHandler func(w http.ResponseWriter, r *http.Request, userID string)
 
 func (s *Server) authed(h authedHandler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		userID, err := s.Auth.Authenticate(r.Context(), bearer(r))
+		userID, err := s.Auth.Authenticate(r.Context(), sessionToken(r))
 		if err != nil {
 			s.fail(w, err)
 			return
@@ -317,10 +329,14 @@ func (s *Server) authed(h authedHandler) http.Handler {
 	})
 }
 
-func bearer(r *http.Request) string {
+// sessionToken reads the token from the header (the apps) or the cookie (the website).
+func sessionToken(r *http.Request) string {
 	h := r.Header.Get("Authorization")
 	if t, ok := strings.CutPrefix(h, "Bearer "); ok {
 		return strings.TrimSpace(t)
+	}
+	if c, err := r.Cookie(sessionCookie); err == nil {
+		return c.Value
 	}
 	return ""
 }
@@ -350,6 +366,18 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 		auth.ErrRateLimited:         {http.StatusTooManyRequests, "rate_limited"},
 		auth.ErrInvalidCode:         {http.StatusUnauthorized, "invalid_code"},
 		auth.ErrUnauthorized:        {http.StatusUnauthorized, "unauthorized"},
+		auth.ErrBadLogin:            {http.StatusUnauthorized, "bad_login"},
+		auth.ErrBadRecovery:         {http.StatusUnauthorized, "bad_recovery"},
+		auth.ErrBadKeys:             {http.StatusBadRequest, "bad_keys"},
+		auth.ErrAdultsOnly:          {http.StatusForbidden, "adults_only"},
+		account.ErrNoProfile:        {http.StatusConflict, "no_profile"},
+		account.ErrHasProfile:       {http.StatusConflict, "has_profile"},
+		account.ErrUsernameTaken:    {http.StatusConflict, "username_taken"},
+		account.ErrBadUsername:      {http.StatusBadRequest, "bad_username"},
+		account.ErrBadName:          {http.StatusBadRequest, "bad_name"},
+		account.ErrBadBio:           {http.StatusBadRequest, "bad_bio"},
+		account.ErrBadVisibility:    {http.StatusBadRequest, "bad_visibility"},
+		matching.ErrNeedsProfile:    {http.StatusForbidden, "needs_profile"},
 		matching.ErrCapReached:      {http.StatusConflict, "wish_cap_reached"},
 		matching.ErrCooldown:        {http.StatusConflict, "cooldown"},
 		matching.ErrAlreadyMatched:  {http.StatusConflict, "already_matched"},

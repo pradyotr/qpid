@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect } from 'expo-router';
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withTiming } from 'react-native-reanimated';
 import * as db from '../lib/db';
-import { atSea, isMyTurn, isUnread, strangerName, syncNotebooks } from '../lib/notebooks';
+import { isMyTurn, isUnread, openBottle, strangerName, syncNotebooks } from '../lib/notebooks';
 import type { Notebook } from '../lib/types';
 import { Bob, BottleArt, Sea, sea } from '../components/Sea';
 import { Body, Hand, PillButton } from '../components/ui';
@@ -48,17 +48,17 @@ export default function Shore() {
   const empty = bottles?.length === 0;
   const horizon = height * 0.3;
   const seaHeight = height * (empty ? 0.8 : 0.62);
-  const out = bottles ? atSea(bottles) : undefined;
+  const open = bottles ? openBottle(bottles) : undefined;
 
   const throwNew = () => {
-    if (!out) {
+    if (!open) {
       router.push('/bottle/new');
       return;
     }
     // One bottle at a time: the old one must drift away first.
-    Alert.alert('your bottle is still at sea', 'you can have one bottle out at a time. to throw a new one, let the old one drift away first.', [
+    Alert.alert('you already have a bottle', 'you can have one bottle at a time, thrown or found. to throw a new one, let this one drift away first.', [
       { text: 'not now', style: 'cancel' },
-      { text: 'open my bottle', onPress: () => router.push(`/notebook/${out.id}`) },
+      { text: 'open my bottle', onPress: () => router.push(`/notebook/${open.id}`) },
     ]);
   };
 

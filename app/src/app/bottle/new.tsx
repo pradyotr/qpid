@@ -34,9 +34,9 @@ export default function NewBottle() {
       setPhase('writing');
       const code = e instanceof ApiError ? e.code : '';
       if (code === 'empty_sea') {
-        Alert.alert('the sea is very quiet tonight', "nobody else is by the water yet. your letter is safe here. try again when more people have found qpid.");
+        Alert.alert('the sea is very quiet tonight', "nobody by the water is free right now. your letter is safe here. try again in a little while.");
       } else if (code === 'bottle_at_sea') {
-        Alert.alert('your bottle is still at sea', 'you can have one bottle out at a time. let the old one drift away first. your letter is safe here.');
+        Alert.alert('you already have a bottle', 'you can have one bottle at a time, thrown or found. let that one drift away first. your letter is safe here.');
       } else if (code === 'rate_limited') {
         Alert.alert('your arm needs a rest', "that's a lot of bottles for one day. your letter is safe here until tomorrow.");
       } else if (e instanceof TooBigError) {

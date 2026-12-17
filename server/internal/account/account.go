@@ -1,0 +1,195 @@
+// Package account holds public profiles, and what each kind of user may do.
+package account
+
+import (
+	"context"
+	"errors"
+	"regexp"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+)
+
+// Level is how much an account has proved about itself.
+type Level string
+
+const (
+	Guest    Level = "guest"    // bottles only
+	Profile  Level = "profile"  // has a username and a password
+	Verified Level = "verified" // has also proved a phone number
+)
+
+// Limits are what a level may do with wishes.
+type Limits struct {
+	WishCap    int // wishes active at once
+	WindowDays int // how long a wish lasts
+}
+
+// Limits returns the limits of a level.
+func (l Level) Limits() Limits {
+	switch l {
+	case Verified:
+		return Limits{WishCap: 3, WindowDays: 30}
+	case Profile:
+		return Limits{WishCap: 1, WindowDays: 7}
+	default:
+		return Limits{}
+	}
+}
+
+// DB is a pool or a transaction.
+type DB interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+// LevelOf returns the level of a user.
+func LevelOf(ctx context.Context, db DB, userID string) (Level, error) {
+	var l Level
+	err := db.QueryRow(ctx, `
+		SELECT CASE
+			WHEN EXISTS (SELECT 1 FROM identities WHERE user_id = $1 AND revoked_at IS NULL) THEN 'verified'
+			WHEN EXISTS (SELECT 1 FROM profiles WHERE user_id = $1) THEN 'profile'
+			ELSE 'guest' END`, userID).Scan(&l)
+	return l, err
+}
+
+// Public is a profile.
+type Public struct {
+	Username    string `json:"username"`
+	DisplayName string `json:"display_name"`
+	Bio         string `json:"bio"`
+	Visibility  string `json:"visibility"`
+}
+
+// Change holds the fields to update. Nil means no change.
+type Change struct {
+	DisplayName *string
+	Bio         *string
+	Visibility  *string
+}
+
+const (
+	maxDisplayName = 40
+	maxBio         = 160
+)
+
+var (
+	ErrNoProfile     = errors.New("make a profile first")
+	ErrHasProfile    = errors.New("this account already has a profile")
+	ErrUsernameTaken = errors.New("that username is taken")
+	ErrBadUsername   = errors.New("a username has 3 to 24 letters, numbers, dots or underscores, and starts and ends with a letter or number")
+	ErrBadName       = errors.New("a name has 1 to 40 characters")
+	ErrBadBio        = errors.New("a bio has up to 160 characters")
+	ErrBadVisibility = errors.New("visibility must be everyone, link or hidden")
+)
+
+var usernameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._]{1,22}[a-z0-9]$`)
+
+// Names that would look like they speak for qpid.
+var reserved = map[string]bool{
+	"admin": true, "administrator": true, "help": true, "moderator": true, "official": true,
+	"qpid": true, "root": true, "security": true, "staff": true, "support": true, "system": true, "team": true,
+}
+
+// CleanUsername returns the stored form of a username. "@Priya" becomes "priya".
+func CleanUsername(s string) (string, error) {
+	s = strings.ToLower(strings.TrimPrefix(strings.TrimSpace(s), "@"))
+	if !usernameRe.MatchString(s) {
+		return "", ErrBadUsername
+	}
+	// "q.pid" would fool people as well as "qpid" does.
+	if reserved[strings.NewReplacer(".", "", "_", "").Replace(s)] {
+		return "", ErrUsernameTaken
+	}
+	return s, nil
+}
+
+// cleanText trims text and refuses characters that could break or reorder it.
+func cleanText(s string, max int) (string, bool) {
+	s = strings.TrimSpace(s)
+	if !utf8.ValidString(s) || utf8.RuneCountInString(s) > max {
+		return "", false
+	}
+	for _, r := range s {
+		if unicode.IsControl(r) || r >= 0x202A && r <= 0x202E || r >= 0x2066 && r <= 0x2069 {
+			return "", false
+		}
+	}
+	return s, true
+}
+
+func cleanName(s string) (string, error) {
+	s, ok := cleanText(s, maxDisplayName)
+	// A name of only invisible characters is empty too.
+	if !ok || !strings.ContainsFunc(s, unicode.IsGraphic) {
+		return "", ErrBadName
+	}
+	return s, nil
+}
+
+// Create gives a user a profile. The username must already be clean.
+func Create(ctx context.Context, db DB, userID, username, displayName string) error {
+	name, err := cleanName(displayName)
+	if err != nil {
+		return err
+	}
+	_, err = db.Exec(ctx, "INSERT INTO profiles (user_id, username, display_name) VALUES ($1, $2, $3)", userID, username, name)
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) && pg.Code == "23505" { // unique_violation
+		if pg.ConstraintName == "profiles_pkey" {
+			return ErrHasProfile
+		}
+		return ErrUsernameTaken
+	}
+	return err
+}
+
+// Get returns a user's own profile, or nil if they have none.
+func Get(ctx context.Context, db DB, userID string) (*Public, error) {
+	var p Public
+	err := db.QueryRow(ctx, "SELECT username, display_name, bio, visibility FROM profiles WHERE user_id = $1", userID).
+		Scan(&p.Username, &p.DisplayName, &p.Bio, &p.Visibility)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &p, nil
+}
+
+// Update changes a user's own profile.
+func Update(ctx context.Context, db DB, userID string, c Change) error {
+	if c.DisplayName != nil {
+		name, err := cleanName(*c.DisplayName)
+		if err != nil {
+			return err
+		}
+		c.DisplayName = &name
+	}
+	if c.Bio != nil {
+		bio, ok := cleanText(*c.Bio, maxBio)
+		if !ok {
+			return ErrBadBio
+		}
+		c.Bio = &bio
+	}
+	if v := c.Visibility; v != nil && *v != "everyone" && *v != "link" && *v != "hidden" {
+		return ErrBadVisibility
+	}
+	tag, err := db.Exec(ctx, `
+		UPDATE profiles SET display_name = coalesce($2, display_name), bio = coalesce($3, bio),
+			visibility = coalesce($4, visibility)
+		WHERE user_id = $1`, userID, c.DisplayName, c.Bio, c.Visibility)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNoProfile
+	}
+	return nil
+}

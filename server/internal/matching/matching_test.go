@@ -278,4 +278,3 @@ func TestConcurrentMutualWishesMatchOnce(t *testing.T) {
 		}
 	}
 }
-

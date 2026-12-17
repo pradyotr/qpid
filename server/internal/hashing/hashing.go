@@ -75,6 +75,21 @@ func (k *Keyring) OTP(phoneHash []byte, code string) []byte {
 	return k.sum(k.current, "otp:"+hex.EncodeToString(phoneHash)+":"+code)
 }
 
+// Login hashes the sign-in key that a browser made from a password.
+func (k *Keyring) Login(version int16, userID string, key []byte) []byte {
+	return k.sum(version, "login:"+userID+":"+hex.EncodeToString(key))
+}
+
+// Recovery hashes the sign-in key that a browser made from a recovery code.
+func (k *Keyring) Recovery(version int16, userID string, key []byte) []byte {
+	return k.sum(version, "recovery:"+userID+":"+hex.EncodeToString(key))
+}
+
+// FakeSalt is what an unknown username gets in place of a salt.
+func (k *Keyring) FakeSalt(username string) []byte {
+	return k.sum(k.current, "salt:"+username)
+}
+
 func (k *Keyring) sum(version int16, msg string) []byte {
 	m := hmac.New(sha256.New, k.keys[version])
 	m.Write([]byte(msg))

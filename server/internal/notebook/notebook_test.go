@@ -161,18 +161,56 @@ func TestOneBottleAtSea(t *testing.T) {
 	_, err = s.Add(ctx, a, early, entry(1, 2))
 	want(t, err, ErrBottleAtSea)
 
-	// b's reply doesn't free it, and b can still throw one of their own.
+	// b's reply doesn't free it. b holds this bottle too, so b can't throw one, and nobody else can reach them.
 	_, err = s.Add(ctx, b, n.ID, entry(2, 1))
 	want(t, err, nil)
 	_, err = s.Draw(ctx, a)
 	want(t, err, ErrBottleAtSea)
 	_, err = s.Draw(ctx, b)
-	want(t, err, nil)
+	want(t, err, ErrBottleAtSea)
+	c := newUser(t, s, 3)
+	_, err = s.Draw(ctx, c)
+	want(t, err, ErrEmptySea)
 
 	// Once it drifts away, a may throw again.
 	want(t, s.End(ctx, a, n.ID), nil)
 	_, err = s.Draw(ctx, a)
 	want(t, err, nil)
+}
+
+// Two people draw the same reader before either one throws. Only one throw reaches them.
+func TestReaderGetsOnlyOneBottle(t *testing.T) {
+	s := setup(t)
+	for range 10 {
+		if _, err := s.DB.Exec(ctx, "TRUNCATE users CASCADE"); err != nil {
+			t.Fatal(err)
+		}
+		reader := newUser(t, s, 3)
+		users := []string{newUser(t, s, 1), newUser(t, s, 2)}
+		ids := make([]string, 2)
+		for i, u := range users {
+			if err := s.DB.QueryRow(ctx, "INSERT INTO notebooks (kind, user_a, user_b) VALUES ('bottle', $1, $2) RETURNING id::text",
+				u, reader).Scan(&ids[i]); err != nil {
+				t.Fatal(err)
+			}
+		}
+		es := []NewEntry{entry(1, 3), entry(2, 3)}
+		errs := make([]error, 2)
+		var wg sync.WaitGroup
+		for i := range users {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				_, errs[i] = s.Add(ctx, users[i], ids[i], es[i])
+			}()
+		}
+		wg.Wait()
+		if errs[0] != nil {
+			errs[0], errs[1] = errs[1], errs[0]
+		}
+		want(t, errs[0], nil)
+		want(t, errs[1], ErrNotReady)
+	}
 }
 
 func TestChangedKeyIsRefused(t *testing.T) {
