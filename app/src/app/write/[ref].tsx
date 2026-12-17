@@ -6,8 +6,9 @@ import * as Haptics from 'expo-haptics';
 import Animated, { useAnimatedStyle, useSharedValue, withSequence, withSpring, withTiming } from 'react-native-reanimated';
 import * as db from '../../lib/db';
 import type { Person, Wish } from '../../lib/types';
-import { isLive } from '../../lib/types';
-import { activeWishCount, sendWish } from '../../lib/wishes';
+import { isLive, reachable } from '../../lib/types';
+import { wishCap } from '../../lib/limits';
+import { activeWishCount, allWishesOut, sendWish } from '../../lib/wishes';
 import { cleanPages } from '../../notes/pages';
 import { useLetter } from '../../notes/useLetter';
 import { DEFAULT_STYLE, styleFor } from '../../notes/styles';
@@ -16,7 +17,7 @@ import { HeartIcon } from '../../components/Heart';
 import { Body, Hand, PillButton } from '../../components/ui';
 import { colors, fonts } from '../../theme';
 
-const WISH_CAP = 3;
+const goBack = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
 export default function Write() {
   const { ref } = useLocalSearchParams<{ ref: string }>();
@@ -40,14 +41,14 @@ export default function Write() {
       setPerson(p);
       setWish(w);
       setMatched(!!m);
-      const full = !isLive(w) && active >= WISH_CAP;
+      const full = !isLive(w) && active >= wishCap();
       setCapFull(full);
       setSendWishToo(!m && !p?.blocked && !full);
     })();
   }, [ref]);
 
-  const hasNumber = !!person?.phones.length;
-  const canWish = hasNumber && !matched && !person.blocked && !capFull;
+  const canReach = !!person && reachable(person);
+  const canWish = canReach && !matched && !person.blocked && !capFull;
   const { empty } = letter;
 
   // The wax seal stamps down.
@@ -85,19 +86,19 @@ export default function Write() {
   const finish = (text: string) => {
     setDoneText(text);
     setPhase('done');
-    setTimeout(() => router.back(), 1900);
+    setTimeout(goBack, 1900);
   };
 
   if (!person || !letter.pages.length) return <View style={{ flex: 1, backgroundColor: colors.cream }} />;
 
-  const wishHint = !hasNumber
-    ? "this one's for your diary. add their number on their page to send wishes."
+  const wishHint = !canReach
+    ? `this one's for your diary. ${Platform.OS === 'web' ? 'find their profile' : 'add their number'} on their page to send wishes.`
     : matched
     ? "you two already found each other. this one's for your diary."
     : person.blocked
       ? "you chose to never match with them. this one's for your diary."
       : capFull
-        ? "all 3 wishes are in fate's hands. this one goes to your diary."
+        ? `${allWishesOut()}. this one goes to your diary.`
         : isLive(wish)
           ? 'your wish is alive. this gives fate a little longer.'
           : "if they're thinking of you too, you'll both find out.";
@@ -106,7 +107,7 @@ export default function Write() {
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.cream }}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
         <View style={styles.top}>
-          <Pressable onPress={() => letter.leave(() => router.back())} hitSlop={12} disabled={phase !== 'writing'}>
+          <Pressable onPress={() => letter.leave(goBack)} hitSlop={12} disabled={phase !== 'writing'}>
             <Body soft>cancel</Body>
           </Pressable>
           <ModeToggle mode={mode} onChange={setMode} />
@@ -141,6 +142,7 @@ export default function Write() {
                 disabled={!canWish}
                 trackColor={{ true: colors.rose, false: colors.line }}
                 thumbColor={colors.paper}
+                {...(Platform.OS === 'web' && { activeThumbColor: colors.wax })}
               />
             </View>
             <PillButton label={phase === 'sealing' ? 'sealing…' : 'seal it 💌'} onPress={seal} disabled={empty || phase !== 'writing'} />
@@ -152,7 +154,7 @@ export default function Write() {
 }
 
 const styles = StyleSheet.create({
-  top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 22, paddingVertical: 10 },
+  top: { width: '100%', maxWidth: 620, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 22, paddingVertical: 10 },
   seal: {
     position: 'absolute',
     right: 34,
@@ -166,7 +168,7 @@ const styles = StyleSheet.create({
     borderWidth: 3,
     borderColor: 'rgba(255,255,255,0.22)',
   },
-  bottom: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 14, gap: 12 },
+  bottom: { width: '100%', maxWidth: 560, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 12, paddingBottom: 14, gap: 12 },
   wishRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 4 },
   wishTitle: { fontFamily: fonts.uiBold, fontSize: 15, color: colors.ink },
 });

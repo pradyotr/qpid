@@ -11,12 +11,30 @@
   small { color: #6F6058; }
   p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0; }
   svg { width: 220px; border: 1px solid #EADFD3; border-radius: 8px; background: #fff; display: block; margin: 8px 0; }
-  form { display: flex; gap: 10px; margin-top: 16px; }
+  img { border-radius: 14px; object-fit: cover; }
+  form { flex-wrap: wrap; display: flex; gap: 10px; margin-top: 16px; }
   button { font: inherit; font-weight: 600; padding: 9px 18px; border-radius: 99px; border: 1px solid #3A2E2A; background: none; color: #3A2E2A; cursor: pointer; }
   button.ban { background: #C8414B; border-color: #C8414B; color: #fff; }
 </style>
+<h1>Reported profiles</h1>
+{{range .Profiles}}
+<article>
+  <small>{{.At.UTC.Format "2 Jan 2006 15:04"}} UTC · reported {{.Before}} {{if eq .Before 1}}time{{else}}times{{end}} before</small>
+  <p><strong>Reason:</strong> {{if .Reason}}{{.Reason}}{{else}}none given{{end}}</p>
+  {{if .Picture}}<img src="/v1/pictures/{{.Picture}}" alt="profile picture" width="160" height="160">{{end}}
+  <p><strong>{{.DisplayName}}</strong> @{{.Username}}</p>
+  {{if .Bio}}<p>{{.Bio}}</p>{{end}}
+  <form method="post" action="/admin/profiles/{{.ID}}">
+    <button name="outcome" value="dismiss">Dismiss</button>
+    <button name="outcome" value="clear">Clear the profile</button>
+    <button class="ban" name="outcome" value="ban">Ban the person</button>
+  </form>
+</article>
+{{else}}
+<p>No profiles to review.</p>
+{{end}}
 <h1>Reported bottles</h1>
-{{range .}}
+{{range .Bottles}}
 <article>
   <small>{{.At.UTC.Format "2 Jan 2006 15:04"}} UTC · reported {{.Before}} {{if eq .Before 1}}time{{else}}times{{end}} before</small>
   <p><strong>Reason:</strong> {{if .Reason}}{{.Reason}}{{else}}none given{{end}}</p>
@@ -38,6 +56,6 @@
   </form>
 </article>
 {{else}}
-<p>Nothing to review.</p>
+<p>No bottles to review.</p>
 {{end}}
 </html>

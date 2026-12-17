@@ -1,4 +1,4 @@
-// Package admin is a small page for people who look after qpid. It shows reported bottles.
+// Package admin is a small page for people who look after qpid. It shows reported bottles and profiles.
 package admin
 
 import (
@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/crypto/nacl/secretbox"
 
+	"github.com/pradyotr/qpid/server/internal/account"
 	"github.com/pradyotr/qpid/server/internal/live"
 	"github.com/pradyotr/qpid/server/internal/ratelimit"
 )
@@ -39,6 +40,7 @@ func (a *Admin) Routes(mux *http.ServeMux) {
 	}
 	mux.Handle("GET /admin", a.guard(a.list))
 	mux.Handle("POST /admin/reports/{id}", a.guard(a.close))
+	mux.Handle("POST /admin/profiles/{id}", a.guard(a.closeProfile))
 }
 
 func (a *Admin) guard(h http.HandlerFunc) http.Handler {
@@ -58,7 +60,7 @@ func (a *Admin) guard(h http.HandlerFunc) http.Handler {
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Frame-Options", "DENY")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; form-action 'self'")
 		h(w, r)
 	})
 }
@@ -106,13 +108,17 @@ func (p page) Lines() []string {
 
 func (a *Admin) list(w http.ResponseWriter, r *http.Request) {
 	reports, err := a.open(r.Context())
+	var profiles []profile
+	if err == nil {
+		profiles, err = a.openProfiles(r.Context())
+	}
 	if err != nil {
 		slog.Error("admin", "err", err)
 		http.Error(w, "something went wrong", http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := view.Execute(w, reports); err != nil {
+	if err := view.Execute(w, map[string]any{"Bottles": reports, "Profiles": profiles}); err != nil {
 		slog.Error("admin page", "err", err)
 	}
 }
@@ -161,6 +167,58 @@ func (a *Admin) open(ctx context.Context) ([]report, error) {
 		}
 	}
 	return reports, nil
+}
+
+type profile struct {
+	ID, Reason                 string
+	At                         time.Time
+	Username, DisplayName, Bio string
+	Picture                    *string
+	Before                     int
+}
+
+func (a *Admin) openProfiles(ctx context.Context) ([]profile, error) {
+	rows, err := a.DB.Query(ctx, `
+		SELECT r.id::text, r.reason, r.created_at, p.username, p.display_name, p.bio, p.picture::text,
+		       (SELECT count(*) FROM profile_reports x WHERE x.reported_id = r.reported_id AND x.id <> r.id)
+		FROM profile_reports r JOIN profiles p ON p.user_id = r.reported_id
+		WHERE r.closed_at IS NULL ORDER BY r.created_at LIMIT 50`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (profile, error) {
+		var x profile
+		err := row.Scan(&x.ID, &x.Reason, &x.At, &x.Username, &x.DisplayName, &x.Bio, &x.Picture, &x.Before)
+		return x, err
+	})
+}
+
+// closeProfile finishes a report about a profile: "clear" empties the profile, "ban" bans the person.
+func (a *Admin) closeProfile(w http.ResponseWriter, r *http.Request) {
+	ctx, outcome := r.Context(), r.FormValue("outcome")
+	if outcome != "ban" && outcome != "clear" && outcome != "dismiss" {
+		http.Error(w, "unknown outcome", http.StatusBadRequest)
+		return
+	}
+	var reported string
+	err := a.DB.QueryRow(ctx, `
+		UPDATE profile_reports SET closed_at = now(), outcome = $2
+		WHERE id::text = $1 AND closed_at IS NULL RETURNING reported_id::text`, r.PathValue("id"), outcome).Scan(&reported)
+	if err == nil && outcome != "dismiss" {
+		_, err = a.DB.Exec(ctx, "UPDATE profiles SET display_name = username, bio = '' WHERE user_id = $1", reported)
+		if err == nil {
+			err = account.RemovePicture(ctx, a.DB, reported)
+		}
+	}
+	if err == nil && outcome == "ban" {
+		err = a.Ban(ctx, reported)
+	}
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		slog.Error("admin", "err", err)
+		http.Error(w, "something went wrong", http.StatusInternalServerError)
+		return
+	}
+	http.Redirect(w, r, "/admin", http.StatusSeeOther)
 }
 
 // unlock opens a box with the first key that fits. A NaCl box is a secretbox whose key both sides can compute.

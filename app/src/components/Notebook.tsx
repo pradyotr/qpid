@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type Dispatch, type ReactNode, type SetStateAction } from 'react';
-import { InputAccessoryView, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { InputAccessoryView, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { usePane } from '../lib/pane';
 import { Alert } from '../lib/alert';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
@@ -44,7 +45,7 @@ export function Notebook({ pages, setPages, style, hello, mode, placeholder = 's
   photos?: boolean;
   children?: ReactNode;
 }) {
-  const { width: screen } = useWindowDimensions();
+  const { width: screen } = usePane();
   const width = Math.min(520, screen - 32);
   const cutPhoto = usePhotoCutter();
 

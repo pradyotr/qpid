@@ -3,6 +3,8 @@
 import { api } from './api';
 import type { LiveEvent } from './live';
 import { syncAgain } from './notebooks';
+import { syncVault } from './vault.web';
+import { syncFromServer } from './wishes';
 
 const listeners = new Set<(events: LiveEvent[]) => void>();
 
@@ -15,6 +17,7 @@ export function onNews(f: (events: LiveEvent[]) => void): () => void {
 
 let waiting: LiveEvent[] = [];
 let busy = false;
+let member = false;
 
 async function news(e: LiveEvent) {
   waiting.push(e);
@@ -23,7 +26,11 @@ async function news(e: LiveEvent) {
   while (waiting.length) {
     const events = waiting;
     waiting = [];
-    await syncAgain().catch(() => {});
+    const has = (...types: LiveEvent['type'][]) => events.some((x) => types.includes(x.type));
+    // Guests have no letters, wishes or matches. The vault comes first: it can bring the keys of the notebooks.
+    if (member && has('vault', 'sync')) await syncVault().catch(() => {});
+    if (member && has('match', 'sync')) await syncFromServer().catch(() => {});
+    if (has('notebook', 'presence', 'sync')) await syncAgain().catch(() => {});
     listeners.forEach((f) => f(events));
   }
   busy = false;
@@ -32,7 +39,8 @@ async function news(e: LiveEvent) {
 let source: EventSource | null = null;
 export const isLive = () => source?.readyState === EventSource.OPEN;
 
-export function goLive(): () => void {
+export function goLive(withLetters = false): () => void {
+  member = withLetters;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
 

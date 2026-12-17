@@ -28,6 +28,17 @@ export async function myKeys(p: Purpose): Promise<nacl.BoxKeyPair> {
   return pair;
 }
 
+/** The secret keys, to carry them to another browser of the same person. Lock them before they leave. */
+export async function exportKeys(): Promise<{ bottle: string; match: string }> {
+  return { bottle: toBase64((await myKeys('bottle')).secretKey), match: toBase64((await myKeys('match')).secretKey) };
+}
+
+export async function importKeys(keys: { bottle: string; match: string }) {
+  cache.clear();
+  await keep(keyName('bottle'), keys.bottle);
+  await keep(keyName('match'), keys.match);
+}
+
 export async function forgetKeys() {
   cache.clear();
   await unkeep(keyName('bottle'));

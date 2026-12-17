@@ -44,6 +44,7 @@ func (l Level) Limits() Limits {
 type DB interface {
 	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
 }
 
 // LevelOf returns the level of a user.
@@ -59,10 +60,11 @@ func LevelOf(ctx context.Context, db DB, userID string) (Level, error) {
 
 // Public is a profile.
 type Public struct {
-	Username    string `json:"username"`
-	DisplayName string `json:"display_name"`
-	Bio         string `json:"bio"`
-	Visibility  string `json:"visibility"`
+	Username    string  `json:"username"`
+	DisplayName string  `json:"display_name"`
+	Bio         string  `json:"bio"`
+	Visibility  string  `json:"visibility"`
+	Picture     *string `json:"picture"` // GET /v1/pictures/{picture}
 }
 
 // Change holds the fields to update. Nil means no change.
@@ -151,8 +153,8 @@ func Create(ctx context.Context, db DB, userID, username, displayName string) er
 // Get returns a user's own profile, or nil if they have none.
 func Get(ctx context.Context, db DB, userID string) (*Public, error) {
 	var p Public
-	err := db.QueryRow(ctx, "SELECT username, display_name, bio, visibility FROM profiles WHERE user_id = $1", userID).
-		Scan(&p.Username, &p.DisplayName, &p.Bio, &p.Visibility)
+	err := db.QueryRow(ctx, "SELECT username, display_name, bio, visibility, picture::text FROM profiles WHERE user_id = $1", userID).
+		Scan(&p.Username, &p.DisplayName, &p.Bio, &p.Visibility, &p.Picture)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}

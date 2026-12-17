@@ -7,14 +7,37 @@ import { api, type ServerNotification } from '../lib/api';
 import * as db from '../lib/db';
 import { onNews } from '../lib/live';
 import { bottleNames, isUnread } from '../lib/notebooks';
-import type { Notebook } from '../lib/types';
+import { isLive } from '../lib/types';
+import { daysLeft } from '../lib/wishes';
 import { colors, fonts, radius, shadow } from '../theme';
 import { Body, Hand } from './ui';
 
-/** What happened, in words. The server knows only that there is a new page. */
-function words(n: Notebook): string {
-  if (n.entryCount <= 1) return 'a bottle washed up on your shore';
-  return `the ${bottleNames(n).them} wrote back`;
+/** What happened, in words, and where it leads. The server knows only that something happened. */
+async function describe(x: Pick<ServerNotification, 'kind' | 'ref' | 'created_at'>): Promise<{ text: string; href: string | null }> {
+  const nameOf = async (personRef?: string) => (personRef && (await db.getPerson(personRef))?.name) || 'someone';
+  if (x.kind === 'match') {
+    // The server writes the match and its notification at the same moment.
+    const m = (await db.allMatches()).find((y) => Math.abs(Date.parse(y.matchedAt) - Date.parse(x.created_at)) < 2000);
+    return { text: `you & ${await nameOf(m?.personRef)} are thinking of each other`, href: m ? `/match/${m.id}` : null };
+  }
+  const n = x.ref ? await db.getNotebook(x.ref) : null;
+  if (!n) return { text: 'a bottle that has drifted away', href: null };
+  const href = `/notebook/${n.id}`;
+  if (n.matchId) return { text: `${await nameOf((await db.getMatch(n.matchId))?.personRef)} wrote in your notebook`, href };
+  if (n.entryCount <= 1) return { text: 'a bottle washed up on your shore', href };
+  return { text: `the ${bottleNames(n).them} wrote back`, href };
+}
+
+/** Wishes that end soon. Only this browser knows who they are for. */
+async function endingWishes(): Promise<Row[]> {
+  const soon = (await db.allWishes()).filter((w) => isLive(w) && daysLeft(w) <= 2);
+  return Promise.all(
+    soon.map(async (w, i) => ({
+      id: -1 - i, kind: 'match' as const, ref: null, created_at: '', read: true,
+      text: `your wish for ${(await db.getPerson(w.personRef))?.name ?? 'someone'} ends ${daysLeft(w) <= 1 ? 'within a day' : 'in 2 days'}. a new letter keeps it alive`,
+      href: `/person/${w.personRef}`,
+    })),
+  );
 }
 
 function ago(iso: string): string {
@@ -25,7 +48,7 @@ function ago(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 }
 
-type Row = ServerNotification & { text: string; gone: boolean };
+type Row = ServerNotification & { text: string; href: string | null };
 
 /** The bell, with everything that happened while you were away. */
 export function Bell() {
@@ -34,14 +57,7 @@ export function Bell() {
 
   const load = useCallback(async () => {
     const { notifications } = await api.listNotifications();
-    setRows(
-      await Promise.all(
-        (notifications ?? []).map(async (x) => {
-          const n = x.ref ? await db.getNotebook(x.ref) : null;
-          return { ...x, text: n ? words(n) : 'a bottle that has drifted away', gone: !n };
-        }),
-      ),
-    );
+    setRows([...(await endingWishes()), ...(await Promise.all((notifications ?? []).map(async (x) => ({ ...x, ...(await describe(x)) }))))]);
   }, []);
 
   useEffect(() => {
@@ -76,20 +92,20 @@ export function Bell() {
           <FlatList
             data={rows}
             keyExtractor={(r) => String(r.id)}
-            ListEmptyComponent={<Body soft style={{ padding: 16 }}>nothing yet. the sea is calm.</Body>}
+            ListEmptyComponent={<Body soft style={{ padding: 16 }}>nothing yet. all is calm.</Body>}
             renderItem={({ item }) => (
               <Pressable
-                disabled={item.gone}
+                disabled={!item.href}
                 onPress={() => {
                   setOpen(false);
-                  router.push(`/notebook/${item.ref}`);
+                  router.push(item.href!);
                 }}
                 style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.cream }]}
               >
                 <View style={[styles.dot, item.read && { backgroundColor: 'transparent' }]} />
                 <View style={{ flex: 1 }}>
                   <Text style={[styles.text, !item.read && { fontFamily: fonts.uiBold }]}>{item.text}</Text>
-                  <Text style={styles.when}>{ago(item.created_at)}</Text>
+                  {!!item.created_at && <Text style={styles.when}>{ago(item.created_at)}</Text>}
                 </View>
               </Pressable>
             )}
@@ -103,36 +119,46 @@ export function Bell() {
 /** A small pop-up for a page that arrives while you are somewhere else. The shore shows it in its own list. */
 export function Toasts() {
   const path = usePathname();
-  const [toast, setToast] = useState<Notebook | null>(null);
+  const [toast, setToast] = useState<{ text: string; href: string } | null>(null);
 
   useEffect(
     () =>
       onNews(async (events) => {
         for (const e of events) {
-          if (e.type !== 'notebook' || !e.ref || path === '/shore' || path === `/notebook/${e.ref}`) continue;
+          // While you write or look at a match, that screen tells you by itself.
+          if (e.type === 'match' && !/^\/(write|match)\//.test(path)) {
+            const m = (await db.unseenMatches())[0];
+            if (!m) continue;
+            const { text } = await describe({ kind: 'match', ref: null, created_at: m.matchedAt });
+            setToast({ text, href: `/match/${m.id}` });
+          }
+          if (e.type !== 'notebook' || !e.ref || path === `/notebook/${e.ref}`) continue;
           const n = await db.getNotebook(e.ref);
-          if (n && !n.ended && isUnread(n)) setToast(n);
+          if (!n || n.ended || !isUnread(n) || (n.kind === 'bottle' && path === '/shore')) continue;
+          const { text, href } = await describe({ kind: 'notebook', ref: e.ref, created_at: '' });
+          if (href) setToast({ text, href });
         }
       }),
     [path],
   );
   useEffect(() => {
     if (!toast) return;
+    if (path === toast.href) return setToast(null);
     const t = setTimeout(() => setToast(null), 7000);
     return () => clearTimeout(t);
-  }, [toast]);
+  }, [toast, path]);
 
-  if (!toast || path === '/shore' || path === `/notebook/${toast.id}`) return null;
+  if (!toast || path === toast.href) return null;
   return (
-    <Animated.View key={toast.updatedAt} entering={FadeInUp.duration(260)} exiting={FadeOutUp.duration(200)} style={styles.toastBox} pointerEvents="box-none" role="status">
+    <Animated.View key={toast.text} entering={FadeInUp.duration(260)} exiting={FadeOutUp.duration(200)} style={styles.toastBox} pointerEvents="box-none" role="status">
       <Pressable
         style={styles.toast}
         onPress={() => {
           setToast(null);
-          router.push(`/notebook/${toast.id}`);
+          router.push(toast.href);
         }}
       >
-        <Text style={styles.toastText}>{words(toast)}</Text>
+        <Text style={styles.toastText}>{toast.text}</Text>
         <Text style={styles.toastOpen}>open</Text>
       </Pressable>
     </Animated.View>

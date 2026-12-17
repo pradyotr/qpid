@@ -6,12 +6,14 @@ import { colors, fonts, radius, shadow } from '../theme';
 import { EnvelopeArt, type EnvelopeState } from './EnvelopeArt';
 
 /** One person on your mind: a little envelope and who it's for. */
-export function Envelope({ person, wish, count, matched, newPages, onPress }: {
+export function Envelope({ person, wish, count, matched, newPages, open, onPress }: {
   person: Person;
   wish: Wish | null;
   count: number;
   matched: boolean;
   newPages?: boolean;
+  /** Is this person on the screen beside the list? */
+  open?: boolean;
   onPress: () => void;
 }) {
   const live = isLive(wish);
@@ -26,7 +28,7 @@ export function Envelope({ person, wish, count, matched, newPages, onPress }: {
   }[state];
 
   return (
-    <Pressable onPress={onPress} style={({ pressed }) => [styles.card, pressed && { transform: [{ scale: 0.985 }] }]}>
+    <Pressable onPress={onPress} style={({ pressed }) => [styles.card, open && { borderColor: colors.rose }, pressed && { transform: [{ scale: 0.985 }] }]}>
       <EnvelopeArt state={state} width={88} />
       <View style={{ flex: 1, gap: 2 }}>
         <Text style={styles.to}>to</Text>
@@ -44,6 +46,8 @@ export function Envelope({ person, wish, count, matched, newPages, onPress }: {
 
 const styles = StyleSheet.create({
   card: {
+    borderWidth: 1.5,
+    borderColor: 'transparent',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 16,

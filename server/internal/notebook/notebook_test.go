@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/pradyotr/qpid/server/internal/db"
+	"github.com/pradyotr/qpid/server/internal/hashing"
 	"github.com/pradyotr/qpid/server/internal/live"
 )
 
@@ -34,7 +35,11 @@ func setup(t *testing.T) *Service {
 	if _, err := pool.Exec(ctx, `TRUNCATE users, otp_codes, rate_limits, outbox CASCADE`); err != nil {
 		t.Fatal(err)
 	}
-	return &Service{DB: pool}
+	keys, err := hashing.New(1, map[int16][]byte{1: key(9)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &Service{DB: pool, Keys: keys}
 }
 
 func key(b byte) []byte { return bytes.Repeat([]byte{b}, 32) }

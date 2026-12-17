@@ -20,6 +20,7 @@ import (
 	"github.com/pradyotr/qpid/server/internal/matching"
 	"github.com/pradyotr/qpid/server/internal/notebook"
 	"github.com/pradyotr/qpid/server/internal/phone"
+	"github.com/pradyotr/qpid/server/internal/vault"
 )
 
 // Server holds the handlers' dependencies.
@@ -29,6 +30,7 @@ type Server struct {
 	Matching   *matching.Service
 	Notebooks  *notebook.Service
 	Live       *live.Hub
+	Vault      *vault.Service
 	Admin      *admin.Admin // may be nil
 	TrustProxy bool
 	// OpenAuth enables POST /v1/auth/open: sign in with only a phone number.
@@ -80,6 +82,7 @@ func (s *Server) Routes() http.Handler {
 
 	s.notebookRoutes(mux)
 	s.liveRoutes(mux)
+	s.profileRoutes(mux)
 	if s.Admin != nil {
 		s.Admin.ClientIP = s.clientIP
 		s.Admin.Routes(mux)
@@ -226,13 +229,13 @@ func (s *Server) listWishes(w http.ResponseWriter, r *http.Request, userID strin
 
 func (s *Server) makeWish(w http.ResponseWriter, r *http.Request, userID string) {
 	var in struct {
-		PersonRef string   `json:"person_ref"`
-		Phones    []string `json:"phones"`
+		matching.Target
+		PersonRef string `json:"person_ref"`
 	}
 	if !readJSON(w, r, &in) {
 		return
 	}
-	res, err := s.Matching.MakeWish(r.Context(), userID, in.PersonRef, in.Phones)
+	res, err := s.Matching.MakeWish(r.Context(), userID, in.PersonRef, in.Target)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -269,16 +272,12 @@ func (s *Server) markSeen(w http.ResponseWriter, r *http.Request, userID string)
 
 // ---------- blocks ----------
 
-type phonesIn struct {
-	Phones []string `json:"phones"`
-}
-
 func (s *Server) block(w http.ResponseWriter, r *http.Request, userID string) {
-	var in phonesIn
+	var in matching.Target
 	if !readJSON(w, r, &in) {
 		return
 	}
-	if err := s.Matching.Block(r.Context(), userID, in.Phones); err != nil {
+	if err := s.Matching.Block(r.Context(), userID, in); err != nil {
 		s.fail(w, err)
 		return
 	}
@@ -286,11 +285,11 @@ func (s *Server) block(w http.ResponseWriter, r *http.Request, userID string) {
 }
 
 func (s *Server) unblock(w http.ResponseWriter, r *http.Request, userID string) {
-	var in phonesIn
+	var in matching.Target
 	if !readJSON(w, r, &in) {
 		return
 	}
-	if err := s.Matching.Unblock(r.Context(), userID, in.Phones); err != nil {
+	if err := s.Matching.Unblock(r.Context(), userID, in); err != nil {
 		s.fail(w, err)
 		return
 	}
@@ -387,6 +386,12 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 		account.ErrBadName:          {http.StatusBadRequest, "bad_name"},
 		account.ErrBadBio:           {http.StatusBadRequest, "bad_bio"},
 		account.ErrBadVisibility:    {http.StatusBadRequest, "bad_visibility"},
+		account.ErrProfileGone:      {http.StatusNotFound, "profile_gone"},
+		account.ErrBadPicture:       {http.StatusBadRequest, "bad_picture"},
+		account.ErrBadReason:        {http.StatusBadRequest, "bad_reason"},
+		vault.ErrBadItem:            {http.StatusBadRequest, "bad_item"},
+		vault.ErrFull:               {http.StatusConflict, "vault_full"},
+		vault.ErrTooMany:            {http.StatusTooManyRequests, "rate_limited"},
 		matching.ErrNeedsProfile:    {http.StatusForbidden, "needs_profile"},
 		matching.ErrCapReached:      {http.StatusConflict, "wish_cap_reached"},
 		matching.ErrCooldown:        {http.StatusConflict, "cooldown"},
@@ -441,8 +446,11 @@ func limitBody(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		limit := int64(16 << 10)
 		// Notebook pages can hold photos. base64 makes them 4/3 larger.
-		if strings.HasSuffix(r.URL.Path, "/entries") {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/entries"), strings.HasPrefix(r.URL.Path, "/v1/vault/"):
 			limit = notebook.MaxBox*4/3 + 4<<10
+		case r.URL.Path == "/v1/me/picture":
+			limit = maxPicture
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		next.ServeHTTP(w, r)

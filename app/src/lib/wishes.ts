@@ -1,6 +1,7 @@
 // Connects the local diary to the server's matching.
 import { api, ApiError, fromServerWish } from './api';
 import * as db from './db';
+import { wishCap } from './limits';
 import type { Person, Wish } from './types';
 import { isLive } from './types';
 
@@ -10,16 +11,18 @@ export type WishOutcome =
   | { kind: 'diary'; reason: 'cap' | 'cooldown' | 'already_matched' | 'offline' | 'other'; message: string };
 
 const MESSAGES: Record<string, string> = {
-  wish_cap_reached: "all 3 of your wishes are already in fate's hands, so this one went to your diary 🤍",
   cooldown: "you took back a wish for them recently. this one's kept in your diary for now.",
   already_matched: "you two already found each other 💞 this one's just for your diary.",
   offline: "couldn't reach qpid, so this letter is safe in your diary. try sending the wish again later.",
 };
 
+/** "all 3 of your wishes are in fate's hands" */
+export const allWishesOut = () => (wishCap() === 1 ? "your one wish is already in fate's hands" : `all ${wishCap()} of your wishes are in fate's hands`);
+
 /** Sends or refreshes the wish for this person. The note itself never leaves the phone. */
 export async function sendWish(person: Person): Promise<WishOutcome> {
   try {
-    const res = await api.makeWish(person.ref, person.phones);
+    const res = await api.makeWish(person);
     const wish = fromServerWish(res.wish);
     await db.putWish(wish);
     if (res.matched && res.match_id) {
@@ -35,7 +38,7 @@ export async function sendWish(person: Person): Promise<WishOutcome> {
       : code === 'already_matched' ? 'already_matched'
       : code === 'offline' ? 'offline'
       : 'other';
-    const message = MESSAGES[code] ?? (e instanceof Error ? e.message : 'something went wrong');
+    const message = (code === 'wish_cap_reached' ? `${allWishesOut()}, so this one went to your diary 🤍` : MESSAGES[code]) ?? (e instanceof Error ? e.message : 'something went wrong');
     return { kind: 'diary', reason, message };
   }
 }

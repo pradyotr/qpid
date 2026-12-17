@@ -142,13 +142,14 @@ func (s *Server) recoverAccount(w http.ResponseWriter, r *http.Request) {
 func (s *Server) changePassword(w http.ResponseWriter, r *http.Request, userID string) {
 	var in struct {
 		auth.Secrets
+		auth.NewRecovery
 		OldAuthKey []byte `json:"old_auth_key"`
 		Platform   string `json:"platform"`
 	}
 	if !readJSON(w, r, &in) {
 		return
 	}
-	sess, err := s.Auth.ChangePassword(r.Context(), userID, in.OldAuthKey, in.Secrets, in.Platform, s.clientIP(r))
+	sess, err := s.Auth.ChangePassword(r.Context(), userID, in.OldAuthKey, in.Secrets, in.NewRecovery, in.Platform, s.clientIP(r))
 	if err == nil {
 		s.handOver(w, in.Platform, &sess)
 	}

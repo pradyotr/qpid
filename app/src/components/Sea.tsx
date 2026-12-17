@@ -1,5 +1,6 @@
 import { useEffect, type ReactNode } from 'react';
-import { StyleSheet, View, useWindowDimensions, type StyleProp, type ViewStyle } from 'react-native';
+import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { usePane } from '../lib/pane';
 import Animated, {
   cancelAnimation,
   Easing,
@@ -121,7 +122,7 @@ export function Sea({ height, level = 0.5, children, style, shore, moonY, front 
   children?: ReactNode;
   style?: StyleProp<ViewStyle>;
 }) {
-  const { width } = useWindowDimensions();
+  const { width } = usePane();
   const water = height * level;
   return (
     <View style={[{ height, overflow: 'hidden', backgroundColor: sea.skyLow }, style]}>
@@ -230,7 +231,7 @@ function Beach({ width, height }: { width: number; height: number }) {
 
 /** The whole screen: a bottle flies in an arc, splashes and drifts away. */
 export function BottleToss({ onDone }: { onDone: () => void }) {
-  const { width, height } = useWindowDimensions();
+  const { width, height } = usePane();
   const fly = useSharedValue(0);
   const splash = useSharedValue(0);
   const drift = useSharedValue(0);

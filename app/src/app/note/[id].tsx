@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert } from '../../lib/alert';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as Haptics from 'expo-haptics';
@@ -11,6 +12,8 @@ import { styleFor } from '../../notes/styles';
 import { ModeToggle, Notebook, type EditMode } from '../../components/Notebook';
 import { Body, PillButton } from '../../components/ui';
 import { colors, fonts } from '../../theme';
+
+const goBack = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
 /** Read a letter you sealed. You can also edit it: it's your diary. The wish is unchanged. */
 export default function NoteScreen() {
@@ -77,11 +80,11 @@ export default function NoteScreen() {
             </>
           ) : (
             <>
-              <Pressable onPress={() => router.back()} hitSlop={12}>
+              <Pressable onPress={goBack} hitSlop={12}>
                 <Body soft>‹ back</Body>
               </Pressable>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 18 }}>
-                <Pressable onPress={() => confirmDelete(note, () => router.back())} hitSlop={12}>
+                <Pressable onPress={() => confirmDelete(note, goBack)} hitSlop={12}>
                   <Body style={{ color: colors.wax }}>delete</Body>
                 </Pressable>
                 <Pressable onPress={() => setEditing(true)} hitSlop={12} style={styles.editBtn}>
@@ -116,8 +119,8 @@ export default function NoteScreen() {
 }
 
 const styles = StyleSheet.create({
-  top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 22, paddingVertical: 10 },
+  top: { width: '100%', maxWidth: 620, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 22, paddingVertical: 10 },
   editBtn: { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 999, backgroundColor: colors.blush },
   editText: { fontFamily: fonts.uiBold, fontSize: 14, color: colors.ink },
-  bottom: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 14, gap: 12, minHeight: 56, justifyContent: 'center' },
+  bottom: { width: '100%', maxWidth: 560, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 12, paddingBottom: 14, gap: 12, minHeight: 56, justifyContent: 'center' },
 });

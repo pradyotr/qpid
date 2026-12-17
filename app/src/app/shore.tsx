@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { FlatList, Platform, Pressable, RefreshControl, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { usePane } from '../lib/pane';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect } from 'expo-router';
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withTiming } from 'react-native-reanimated';
@@ -10,13 +11,14 @@ import type { Notebook } from '../lib/types';
 import { Bob, BottleArt, Sea, sea } from '../components/Sea';
 import { Bell } from '../components/Notices';
 import { Body, Hand, PillButton } from '../components/ui';
+import { isGuest } from '../lib/guest';
 import { colors, fonts, radius, shadow } from '../theme';
 
-const WEB = Platform.OS === 'web';
 
 /** Where bottles wash up. */
 export default function Shore() {
-  const { height } = useWindowDimensions();
+  const { height } = usePane();
+  const guest = isGuest();
   const [bottles, setBottles] = useState<Notebook[] | null>(null);
   const [draft, setDraft] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -75,14 +77,14 @@ export default function Shore() {
         {empty && <UnderWater top={horizon + (seaHeight - horizon) * 0.27} water={seaHeight - horizon} />}
       </Sea>
       <SafeAreaView edges={['top']} style={styles.top} pointerEvents="box-none">
-        {/* On the website the shore is the home page. */}
-        {!WEB && (
-          <Pressable onPress={() => router.back()} hitSlop={12}>
+        {/* For a guest the shore is the home page. */}
+        {!guest && (
+          <Pressable onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} hitSlop={12} role="button">
             <Body>‹ back</Body>
           </Pressable>
         )}
         <Hand size={42}>the shore</Hand>
-        {WEB && (
+        {guest && (
           <View style={styles.corner}>
             <Bell />
             <Pressable onPress={() => router.push('/settings')} hitSlop={10} role="button" style={styles.gear}>

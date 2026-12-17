@@ -222,12 +222,22 @@ func (s *Service) Recover(ctx context.Context, username string, recoveryKey []by
 	if err != nil {
 		return Session{}, err
 	}
-	return s.setPassword(ctx, c, in, platform)
+	return s.setPassword(ctx, c, in, NewRecovery{}, platform)
+}
+
+// NewRecovery replaces the recovery code. Both fields empty means: keep the old one.
+type NewRecovery struct {
+	RecoveryKey     []byte `json:"recovery_key"`
+	VaultByRecovery []byte `json:"vault_by_recovery"`
+}
+
+func (n NewRecovery) valid() bool {
+	return len(n.RecoveryKey) == 0 && len(n.VaultByRecovery) == 0 || len(n.RecoveryKey) == keyLen && len(n.VaultByRecovery) == vaultLen
 }
 
 // ChangePassword needs the old password too, so that a borrowed browser is not enough.
-func (s *Service) ChangePassword(ctx context.Context, userID string, oldKey []byte, in Secrets, platform, ip string) (Session, error) {
-	if !in.valid() {
+func (s *Service) ChangePassword(ctx context.Context, userID string, oldKey []byte, in Secrets, code NewRecovery, platform, ip string) (Session, error) {
+	if !in.valid() || !code.valid() {
 		return Session{}, ErrBadKeys
 	}
 	p, err := account.Get(ctx, s.DB, userID)
@@ -244,18 +254,24 @@ func (s *Service) ChangePassword(ctx context.Context, userID string, oldKey []by
 	if !hmac.Equal(c.authHash, s.Keys.Login(c.version, userID, oldKey)) {
 		return Session{}, ErrBadLogin
 	}
-	return s.setPassword(ctx, c, in, platform)
+	return s.setPassword(ctx, c, in, code, platform)
 }
 
-// setPassword replaces the password and every session. Both hashes share one key version,
-// and the recovery hash can't be made again here, so the version stays as it was.
-func (s *Service) setPassword(ctx context.Context, c credentials, in Secrets, platform string) (Session, error) {
+// setPassword replaces the password and every session, and the recovery code if there is a new one.
+// Both hashes share one key version, and the old recovery hash can't be made again here, so the version stays.
+func (s *Service) setPassword(ctx context.Context, c credentials, in Secrets, code NewRecovery, platform string) (Session, error) {
 	out := Session{UserID: c.userID}
 	err := pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `
 			UPDATE credentials SET salt = $2, auth_hash = $3, vault_by_password = $4, updated_at = now() WHERE user_id = $1`,
 			c.userID, in.Salt, s.Keys.Login(c.version, c.userID, in.AuthKey), in.VaultByPassword); err != nil {
 			return err
+		}
+		if len(code.RecoveryKey) > 0 {
+			if _, err := tx.Exec(ctx, "UPDATE credentials SET recovery_hash = $2, vault_by_recovery = $3 WHERE user_id = $1",
+				c.userID, s.Keys.Recovery(c.version, c.userID, code.RecoveryKey), code.VaultByRecovery); err != nil {
+				return err
+			}
 		}
 		if _, err := tx.Exec(ctx, "DELETE FROM sessions WHERE user_id = $1", c.userID); err != nil {
 			return err

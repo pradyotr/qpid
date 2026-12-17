@@ -1,4 +1,4 @@
-import { Alert } from 'react-native';
+import { Alert } from '../lib/alert';
 import * as db from '../lib/db';
 import type { Note } from '../lib/types';
 

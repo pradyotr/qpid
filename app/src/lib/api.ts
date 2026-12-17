@@ -3,7 +3,7 @@
 // with a secret key and never stores them.
 import { Platform } from 'react-native';
 import { getKept, keep } from './keep';
-import type { Wish } from './types';
+import type { Person, Wish } from './types';
 import { LAB } from './variant';
 
 // The server address can be changed in the lab app. It is kept on the device.
@@ -48,10 +48,10 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
     res = await fetch(BASE + path, {
       method,
       headers: {
-        'Content-Type': 'application/json',
+        'Content-Type': body instanceof Blob ? body.type : 'application/json',
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined ? undefined : body instanceof Blob ? body : JSON.stringify(body),
     });
   } catch {
     throw new ApiError(0, 'offline', "couldn't reach qpid. check your connection?");
@@ -91,7 +91,20 @@ export type ServerNotebook = {
 export type ServerEntry = { seq: number; mine: boolean; peer_key: string; my_key: string; box: string; created_at: string };
 type NewEntry = { client_id: string; sender_key: string; recipient_key: string; box: string };
 
-export type Me = { user_id: string; match_window_days: number; wish_cap: number; active_wishes: number };
+export type MyProfile = { username: string; display_name: string; bio: string; visibility: 'everyone' | 'link' | 'hidden'; picture: string | null };
+export type Me = {
+  user_id: string;
+  level: 'guest' | 'profile' | 'verified';
+  profile: MyProfile | null;
+  match_window_days: number;
+  wish_cap: number;
+  active_wishes: number;
+};
+export type FoundProfile = { id: string; username: string; display_name: string; bio: string; picture: string | null };
+type Secrets = { salt: string; auth_key: string; vault_by_password: string };
+
+/** Who a wish or a block is for. */
+const target = (p: Person) => ({ ...(p.phones.length && { phones: p.phones }), ...(p.profile && { profile: p.profile.id }) });
 export type ServerMatch = { id: string; person_ref: string; matched_at: string; seen_at: string | null };
 
 export type ServerNotification = { id: number; kind: 'match' | 'bottle' | 'notebook'; ref: string | null; created_at: string; read: boolean };
@@ -99,6 +112,27 @@ export type ServerNotification = { id: number; kind: 'match' | 'bottle' | 'noteb
 export const api = {
   /** An anonymous account, for the website. The session comes as a cookie. Ask for the age first. */
   guest: () => call<{ user_id: string }>('POST', '/v1/auth/guest', { adult: true, platform: 'web' }),
+  // Accounts with a password, for the website. secrets.web.ts makes the keys: the password is never sent.
+  signUp: (x: Secrets & { username: string; display_name: string; recovery_key: string; vault_by_recovery: string }) =>
+    call<{ user_id: string }>('POST', '/v1/auth/signup', { ...x, adult: true, platform: 'web' }),
+  salt: (username: string) => call<{ salt: string }>('POST', '/v1/auth/salt', { username }),
+  login: (username: string, authKey: string) =>
+    call<{ vault_by_password: string }>('POST', '/v1/auth/login', { username, auth_key: authKey, platform: 'web' }),
+  startRecovery: (username: string, recoveryKey: string) =>
+    call<{ vault_by_recovery: string }>('POST', '/v1/auth/recover/start', { username, recovery_key: recoveryKey }),
+  recover: (x: Secrets & { username: string; recovery_key: string }) => call<void>('POST', '/v1/auth/recover', { ...x, platform: 'web' }),
+  changePassword: (x: Secrets & { old_auth_key: string; recovery_key?: string; vault_by_recovery?: string }) => call<void>('POST', '/v1/auth/password', { ...x, platform: 'web' }),
+
+  patchMe: (x: Partial<Pick<MyProfile, 'display_name' | 'bio' | 'visibility'>>) => call<Me>('PATCH', '/v1/me', x),
+  putPicture: (jpeg: Blob) => call<Me>('PUT', '/v1/me/picture', jpeg),
+  removePicture: () => call<Me>('DELETE', '/v1/me/picture'),
+  searchProfiles: (q: string) => call<{ profiles: FoundProfile[] }>('GET', `/v1/profiles?q=${encodeURIComponent(q)}`),
+  reportProfile: (id: string, reason: string) => call<void>('POST', `/v1/profiles/${id}/report`, { reason }),
+
+  /** Locked letters. A null box deletes one. */
+  vaultChanges: (after: number) => call<{ items: { id: string; rev: number; box: string | null }[] | null }>('GET', `/v1/vault?after=${after}`),
+  putVaultItem: (id: string, box: string | null) => call<{ rev: number }>('PUT', `/v1/vault/${id}`, { box }),
+
   authMode: () => call<{ mode: 'otp' | 'open' }>('GET', '/v1/auth/mode'),
   /** LAB ONLY: works only when the server runs with QPID_AUTH=open. */
   openLogin: (phone: string, platform: string) =>
@@ -111,16 +145,16 @@ export const api = {
   me: () => call<Me>('GET', '/v1/me'),
   deleteAccount: () => call<void>('DELETE', '/v1/me'),
 
-  makeWish: (personRef: string, phones: string[]) =>
-    call<{ wish: ServerWish; matched: boolean; match_id?: string }>('POST', '/v1/wishes', { person_ref: personRef, phones }),
+  makeWish: (p: Person) =>
+    call<{ wish: ServerWish; matched: boolean; match_id?: string }>('POST', '/v1/wishes', { person_ref: p.ref, ...target(p) }),
   withdrawWish: (personRef: string) => call<void>('DELETE', `/v1/wishes/${personRef}`),
   listWishes: () => call<{ wishes: ServerWish[] }>('GET', '/v1/wishes'),
 
   listMatches: () => call<{ matches: ServerMatch[] }>('GET', '/v1/matches'),
   markSeen: (id: string) => call<void>('POST', `/v1/matches/${id}/seen`),
 
-  block: (phones: string[]) => call<void>('POST', '/v1/blocks', { phones }),
-  unblock: (phones: string[]) => call<void>('POST', '/v1/blocks/remove', { phones }),
+  block: (p: Person) => call<void>('POST', '/v1/blocks', target(p)),
+  unblock: (p: Person) => call<void>('POST', '/v1/blocks/remove', target(p)),
 
   putKeys: (bottle: string, match: string) => call<void>('PUT', '/v1/keys', { bottle, match }),
   drawBottle: () => call<ServerNotebook>('POST', '/v1/bottles'),

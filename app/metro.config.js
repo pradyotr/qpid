@@ -11,13 +11,11 @@ if (process.env.EXPO_PUBLIC_VARIANT === 'store') {
   config.resolver.blockList = [config.resolver.blockList, /[\\/]src[\\/]app[\\/](shore\.tsx|bottle[\\/].*)$/].flat();
 }
 
-// The website has only some of the screens so far, and its own version of others (*.web.tsx).
+// The website has its own version of some screens (*.web.tsx) and two screens that the apps don't have.
 // expo-router would bundle all of them everywhere. QPID_WEB is set in web/Dockerfile.
 config.resolver.blockList = [
   config.resolver.blockList,
-  process.env.QPID_WEB
-    ? /[\\/]src[\\/]app[\\/](pick\.tsx|welcome[\\/]code\.tsx|(person|write|note|match)[\\/].*)$/
-    : /[\\/]src[\\/]app[\\/].*\.web\.tsx$/,
+  process.env.QPID_WEB ? /[\\/]src[\\/]app[\\/]welcome[\\/]code\.tsx$/ : /[\\/]src[\\/]app[\\/](.*\.web|join|login)\.tsx$/,
 ].flat();
 
 module.exports = config;

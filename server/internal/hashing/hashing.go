@@ -70,6 +70,11 @@ func (k *Keyring) Phone(e164 string) []byte {
 	return k.sum(k.current, "phone:"+e164)
 }
 
+// User hashes an account id. A wish for a profile points at this. Never store it next to the account.
+func (k *Keyring) User(userID string) []byte {
+	return k.sum(k.current, "user:"+userID)
+}
+
 // OTP hashes a one-time code, bound to the phone hash it was sent to.
 func (k *Keyring) OTP(phoneHash []byte, code string) []byte {
 	return k.sum(k.current, "otp:"+hex.EncodeToString(phoneHash)+":"+code)

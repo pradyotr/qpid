@@ -31,7 +31,13 @@ The website ships before the store app. It uses the same Expo code (react-native
 - **One password** signs in and opens the letters. It never reaches the server: the browser makes a sign-in key and a
   vault key box from it (`0004_accounts.sql`). Losing both the password and the recovery code loses the letters for good.
 - A browser gets its session as an HttpOnly cookie (`platform: "web"`). The apps use a bearer token.
-- Letters, saved names and notebook keys sync as ciphertext that only the vault key opens. Browsers can't be trusted to keep them.
+- **Letters sync** (`server/internal/vault`, `app/src/lib/vault.web.ts`, `db.web.ts`): each person, letter and the notebook keys is one
+  item, locked with the vault key. The last write wins. `db.web.ts` saves a change and its `pending` reminder in one transaction,
+  so a letter written offline is sent later. Drafts stay in their browser. 100 MB per person.
+- `secrets.web.ts` derives the keys: Argon2id (3 passes, 64 MB). **Changing any number there locks everyone out.**
+- Pictures are in Postgres (`pictures`), encoded again by the server. Move them to R2 when they get big.
+- Apps save a profile's `id`, not its username. A wish or block for a profile targets `Keys.User(account id)`; `account.Hashes`
+  and `account.Blocked` compute it. Hiding a profile never changes what people who saved it see.
 - Profiles are public by choice: everyone, exact username only, or hidden. Never store the link between a profile and
   its wish hash: with names in the database, a leak would show who wished for whom.
 - **Live** (`server/internal/live`, `app/src/lib/live.web.ts`): one SSE connection per tab and an in-memory hub. An event says
@@ -43,8 +49,8 @@ The website ships before the store app. It uses the same Expo code (react-native
   boxes with it. Closing a report deletes the key. Bottles have no photos: `assemble` drops any that arrive.
 - **Before bottles go public:** a bot check at sign-up, and something that stops a banned guest from coming back as a new one.
 - **Web code:** `*.web.ts(x)` files replace their neighbours. Both must have the same ending, or Metro picks the wrong one.
-  Screens in `src/app/*.web.tsx` are only in builds with `QPID_WEB=1`. In screens that the website uses, `Alert` comes from `lib/alert`.
-- Order: accounts (done) → bottles live + moderation (done) → guest web UI (done) → profiles in the UI, letters, search, sync → email → launch. Instagram later, by a code in a DM.
+  Screens in `src/app/*.web.tsx`, `join.tsx` and `login.tsx` are only in builds with `QPID_WEB=1`. Screens take their width from `usePane`. In screens that the website uses, `Alert` comes from `lib/alert`.
+- Order: accounts, live bottles, moderation, guest web UI, profiles, letters, search, sync (all done) → email → launch. Instagram later, by a code in a DM.
 
 ## Notebooks (decided 2026-12-15)
 - A letter is a list of pages (`Page`: body, strokes, stickers). Positions are divided by the page width.

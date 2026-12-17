@@ -1,9 +1,9 @@
 // Package matching holds the core rule of qpid.
 //
 // A wish is "I'd like to talk to this person". It targets the keyed hashes of
-// that person's phone numbers. Two users match when ALL of these hold:
-//   - A has an active wish that targets one of B's verified phone hashes,
-//   - B has an active wish that targets one of A's verified phone hashes,
+// that person's phone numbers, or of their account if it is for a profile. Two users match when ALL of these hold:
+//   - A has an active wish that targets one of B's hashes (see account.Hashes),
+//   - B has an active wish that targets one of A's hashes,
 //   - both wishes are active at the same moment (each one lasts the owner's
 //     window, which their account level sets),
 //   - neither user has blocked the other.
@@ -77,17 +77,57 @@ type Result struct {
 	MatchID string `json:"match_id,omitempty"`
 }
 
+// Target is who a wish or a block is for: phone numbers, a profile, or both.
+type Target struct {
+	Phones  []string `json:"phones"`
+	Profile string   `json:"profile"` // the id of the profile
+}
+
+type hashed struct {
+	kind string
+	hash []byte
+}
+
+// hashes returns the hashes of a target, and the account behind the profile ("" without one).
+func (s *Service) hashes(ctx context.Context, db account.DB, t Target) (out []hashed, userID string, err error) {
+	if len(t.Phones) > 0 || t.Profile == "" {
+		phones, err := phone.Clean(t.Phones, MaxPhonesPerWish)
+		if err != nil {
+			return nil, "", err
+		}
+		for _, p := range phones {
+			out = append(out, hashed{"phone", s.Keys.Phone(p)})
+		}
+	}
+	if t.Profile != "" {
+		if userID, err = account.Find(ctx, db, t.Profile); err != nil {
+			return nil, "", err
+		}
+		out = append(out, hashed{"user", s.Keys.User(userID)})
+	}
+	return out, userID, nil
+}
+
+func only(list []hashed) [][]byte {
+	out := make([][]byte, len(list))
+	for i, h := range list {
+		out[i] = h.hash
+	}
+	return out
+}
+
 // MakeWish creates a wish for personRef, or refreshes it if one is active.
-// Refreshing restarts the window and replaces the target numbers.
+// Refreshing restarts the window and replaces the target.
 // It then checks for a mutual wish and records a match if there is one.
-func (s *Service) MakeWish(ctx context.Context, userID, personRef string, phones []string) (Result, error) {
+func (s *Service) MakeWish(ctx context.Context, userID, personRef string, target Target) (Result, error) {
 	if !uuidRe.MatchString(personRef) {
 		return Result{}, ErrBadPersonRef
 	}
-	phones, err := phone.Clean(phones, MaxPhonesPerWish)
+	goal, goalUser, err := s.hashes(ctx, s.DB, target)
 	if err != nil {
 		return Result{}, err
 	}
+	targets := only(goal)
 	if s.Limiter != nil {
 		ok, err := s.Limiter.Allow(ctx, "wish:"+userID, DailyWishWrites, 24*time.Hour)
 		if err != nil {
@@ -96,11 +136,6 @@ func (s *Service) MakeWish(ctx context.Context, userID, personRef string, phones
 		if !ok {
 			return Result{}, ErrRateLimited
 		}
-	}
-
-	targets := make([][]byte, len(phones))
-	for i, p := range phones {
-		targets[i] = s.Keys.Phone(p)
 	}
 
 	tx, err := s.DB.BeginTx(ctx, pgx.TxOptions{})
@@ -123,7 +158,7 @@ func (s *Service) MakeWish(ctx context.Context, userID, personRef string, phones
 		return Result{}, ErrNeedsProfile
 	}
 
-	mine, err := myHashes(ctx, tx, userID)
+	mine, err := account.Hashes(ctx, tx, s.Keys, userID)
 	if err != nil {
 		return Result{}, err
 	}
@@ -150,14 +185,24 @@ func (s *Service) MakeWish(ctx context.Context, userID, personRef string, phones
 		return Result{}, err
 	}
 
-	// 4. Stop if we already matched with whoever owns these numbers.
+	// 4. Find the accounts behind the target. Stop if we already matched with one of them.
+	rows, err := tx.Query(ctx, "SELECT DISTINCT user_id::text FROM identities WHERE id_hash = ANY($1) AND revoked_at IS NULL", targets)
+	if err != nil {
+		return Result{}, err
+	}
+	them, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return Result{}, err
+	}
+	if goalUser != "" {
+		them = append(them, goalUser)
+	}
 	var already bool
 	if err := tx.QueryRow(ctx, `
 		SELECT EXISTS (
-			SELECT 1 FROM matches m
-			JOIN identities i ON i.id_hash = ANY($2) AND i.revoked_at IS NULL
-			WHERE (m.user_lo = $1 AND m.user_hi = i.user_id)
-			   OR (m.user_hi = $1 AND m.user_lo = i.user_id))`, userID, targets,
+			SELECT 1 FROM matches
+			WHERE (user_lo = $1 AND user_hi::text = ANY($2))
+			   OR (user_hi = $1 AND user_lo::text = ANY($2)))`, userID, them,
 	).Scan(&already); err != nil {
 		return Result{}, err
 	}
@@ -190,7 +235,7 @@ func (s *Service) MakeWish(ctx context.Context, userID, personRef string, phones
 		return Result{}, err
 	}
 
-	// Another of my active wishes must not already point at these numbers.
+	// Another of my active wishes must not already point at them.
 	var dup bool
 	if err := tx.QueryRow(ctx, `
 		SELECT EXISTS (
@@ -204,10 +249,10 @@ func (s *Service) MakeWish(ctx context.Context, userID, personRef string, phones
 		return Result{}, ErrDuplicateTarget
 	}
 
-	for _, t := range targets {
+	for _, t := range goal {
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO intent_targets (intent_id, kind, id_hash, key_version)
-			VALUES ($1, 'phone', $2, $3)`, intentID, t, s.Keys.Current()); err != nil {
+			VALUES ($1, $2, $3, $4)`, intentID, t.kind, t.hash, s.Keys.Current()); err != nil {
 			return Result{}, err
 		}
 	}
@@ -215,27 +260,32 @@ func (s *Service) MakeWish(ctx context.Context, userID, personRef string, phones
 	// 6. Look for the mutual wish.
 	res := Result{}
 	var otherIntent, otherUser string
-	err = tx.QueryRow(ctx, `
-		SELECT i.id::text, i.owner_id::text
+	rows, err = tx.Query(ctx, `
+		SELECT DISTINCT ON (i.owner_id) i.id::text, i.owner_id::text
 		FROM intents i
-		JOIN intent_targets t ON t.intent_id = i.id AND t.id_hash = ANY($2)  -- they wish for me
-		JOIN identities idn ON idn.user_id = i.owner_id                     -- and I wish for them
-			AND idn.revoked_at IS NULL AND idn.id_hash = ANY($3)
-		WHERE i.status = 'active' AND i.expires_at > now() AND i.owner_id <> $1
-		  AND NOT EXISTS (
-			SELECT 1 FROM blocks b
-			WHERE (b.owner_id = $1 AND b.id_hash IN (
-					SELECT id_hash FROM identities WHERE user_id = i.owner_id AND revoked_at IS NULL))
-			   OR (b.owner_id = i.owner_id AND b.id_hash = ANY($2)))
-		ORDER BY i.created_at
-		LIMIT 1`, userID, mine, targets,
-	).Scan(&otherIntent, &otherUser)
-	switch {
-	case errors.Is(err, pgx.ErrNoRows):
-		// No mutual wish yet. That's fine.
-	case err != nil:
+		JOIN intent_targets t ON t.intent_id = i.id AND t.id_hash = ANY($1)  -- they wish for me
+		WHERE i.owner_id::text = ANY($2)                                    -- and I wish for them
+		  AND i.status = 'active' AND i.expires_at > now()
+		ORDER BY i.owner_id, i.created_at`, mine, them)
+	if err != nil {
 		return Result{}, err
-	default:
+	}
+	type wish struct{ ID, Owner string }
+	back, err := pgx.CollectRows(rows, pgx.RowToStructByPos[wish])
+	if err != nil {
+		return Result{}, err
+	}
+	for _, b := range back {
+		blocked, err := account.Blocked(ctx, tx, s.Keys, userID, b.Owner)
+		if err != nil {
+			return Result{}, err
+		}
+		if !blocked {
+			otherIntent, otherUser = b.ID, b.Owner
+			break
+		}
+	}
+	if otherUser != "" {
 		matchID, err := recordMatch(ctx, tx, userID, intentID, otherUser, otherIntent)
 		if err != nil {
 			return Result{}, err
@@ -407,33 +457,29 @@ func (s *Service) MarkSeen(ctx context.Context, userID, matchID string) error {
 	return nil
 }
 
-// Block means "never match me with these numbers".
-func (s *Service) Block(ctx context.Context, userID string, phones []string) error {
-	phones, err := phone.Clean(phones, MaxPhonesPerWish)
+// Block means "never match me with this person".
+func (s *Service) Block(ctx context.Context, userID string, target Target) error {
+	list, _, err := s.hashes(ctx, s.DB, target)
 	if err != nil {
 		return err
 	}
-	for _, p := range phones {
+	for _, h := range list {
 		if _, err := s.DB.Exec(ctx, `
-			INSERT INTO blocks (owner_id, kind, id_hash, key_version) VALUES ($1, 'phone', $2, $3)
-			ON CONFLICT DO NOTHING`, userID, s.Keys.Phone(p), s.Keys.Current()); err != nil {
+			INSERT INTO blocks (owner_id, kind, id_hash, key_version) VALUES ($1, $2, $3, $4)
+			ON CONFLICT DO NOTHING`, userID, h.kind, h.hash, s.Keys.Current()); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// Unblock removes blocks for these numbers.
-func (s *Service) Unblock(ctx context.Context, userID string, phones []string) error {
-	phones, err := phone.Clean(phones, MaxPhonesPerWish)
+// Unblock removes the block.
+func (s *Service) Unblock(ctx context.Context, userID string, target Target) error {
+	list, _, err := s.hashes(ctx, s.DB, target)
 	if err != nil {
 		return err
 	}
-	hashes := make([][]byte, len(phones))
-	for i, p := range phones {
-		hashes[i] = s.Keys.Phone(p)
-	}
-	_, err = s.DB.Exec(ctx, "DELETE FROM blocks WHERE owner_id = $1 AND id_hash = ANY($2)", userID, hashes)
+	_, err = s.DB.Exec(ctx, "DELETE FROM blocks WHERE owner_id = $1 AND id_hash = ANY($2)", userID, only(list))
 	return err
 }
 
@@ -444,15 +490,6 @@ func (s *Service) ActiveCount(ctx context.Context, userID string) (int, error) {
 		SELECT count(*) FROM intents
 		WHERE owner_id = $1 AND status = 'active' AND expires_at > now()`, userID).Scan(&n)
 	return n, err
-}
-
-func myHashes(ctx context.Context, tx pgx.Tx, userID string) ([][]byte, error) {
-	rows, err := tx.Query(ctx,
-		"SELECT id_hash FROM identities WHERE user_id = $1 AND revoked_at IS NULL", userID)
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, pgx.RowTo[[]byte])
 }
 
 func lockHashes(ctx context.Context, tx pgx.Tx, hashes [][]byte) error {

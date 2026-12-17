@@ -93,7 +93,7 @@ func TestLiveBottleReportAndBan(t *testing.T) {
 	page("POST", "/admin/reports/"+report, "outcome=ban")
 	a.do(401, "GET", "/v1/me", nil)
 	b.do(200, "GET", "/v1/me", nil)
-	if html := page("GET", "/admin", ""); !strings.Contains(html, "Nothing to review") {
+	if html := page("GET", "/admin", ""); !strings.Contains(html, "No bottles to review") {
 		t.Fatal("the report is still open")
 	}
 }

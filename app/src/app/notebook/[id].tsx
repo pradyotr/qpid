@@ -49,7 +49,8 @@ export default function SharedNotebook() {
   const load = useCallback(async () => {
     const n = await db.getNotebook(id);
     if (!n) {
-      if (count.current >= 0) goBack(); // it was open here, and now it is gone
+      // It was open here, and now it is gone. (The server doesn't list a notebook without pages.)
+      if (count.current > 0) goBack();
       return;
     }
     const list = await db.entriesOf(id);

@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react';
-import { ActivityIndicator, PixelRatio, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, PixelRatio, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Alert } from '../lib/alert';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
@@ -252,6 +252,10 @@ function Finished({ photo, cut, border, onDone }: { photo: Photo; cut: Cut; bord
   const keep = async () => {
     setBusy(true);
     try {
+      if (Platform.OS === 'web') {
+        onDone({ uri: await cutInBrowser(photo, cut, edge), ratio: vh / vw });
+        return;
+      }
       const png = await new Promise<string>((resolve) => svg.current!.toDataURL(resolve));
       const uri = `data:image/png;base64,${png.replace(/\s/g, '')}`;
       onDone({ uri: await toWebp(uri), ratio: vh / vw });
@@ -287,6 +291,33 @@ function Finished({ photo, cut, border, onDone }: { photo: Photo; cut: Cut; bord
   );
 }
 
+/** The same sticker, drawn on a canvas. A browser leaves the photo out when it turns an SVG into a picture. */
+async function cutInBrowser(photo: Photo, cut: Cut, edge: number): Promise<string> {
+  const img = new window.Image();
+  img.src = photo.uri;
+  await img.decode();
+  const vw = cut.w + edge * 2;
+  const vh = cut.h + edge * 2;
+  const k = Math.min(1, STICKER_MAX / Math.max(vw, vh));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(vw * k));
+  canvas.height = Math.max(1, Math.round(vh * k));
+  const c = canvas.getContext('2d')!;
+  c.scale(k, k);
+  c.translate(edge - cut.x, edge - cut.y);
+  const shape = new Path2D(cut.d);
+  if (edge) {
+    c.fillStyle = c.strokeStyle = '#FFFFFF';
+    c.lineWidth = edge * 1.9;
+    c.lineJoin = 'round';
+    c.fill(shape);
+    c.stroke(shape);
+  }
+  c.clip(shape);
+  c.drawImage(img, 0, 0, photo.width, photo.height);
+  return canvas.toDataURL('image/webp', 0.85); // Safari gives a PNG instead, which works too
+}
+
 /** WebP keeps the see-through edges and is far smaller than PNG. If this fails, the PNG is used. */
 async function toWebp(png: string): Promise<string> {
   try {
@@ -311,5 +342,5 @@ const styles = StyleSheet.create({
   stage: { flex: 1, margin: 16, alignItems: 'center', justifyContent: 'center' },
   corner: { position: 'absolute', width: 22, height: 22, borderRadius: 11, backgroundColor: colors.paper, borderWidth: 3, borderColor: colors.wax },
   sticker: { padding: 26, borderRadius: radius.l, backgroundColor: '#F3E6D8', transform: [{ rotate: '-3deg' }], ...shadow },
-  bottom: { paddingHorizontal: 20, paddingBottom: 16, gap: 12 },
+  bottom: { width: '100%', maxWidth: 560, alignSelf: 'center', paddingHorizontal: 20, paddingBottom: 16, gap: 12 },
 });

@@ -18,6 +18,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/pradyotr/qpid/server/internal/account"
+	"github.com/pradyotr/qpid/server/internal/hashing"
 	"github.com/pradyotr/qpid/server/internal/live"
 	"github.com/pradyotr/qpid/server/internal/ratelimit"
 )
@@ -55,6 +57,7 @@ var uuidRe = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[
 type Service struct {
 	DB      *pgxpool.Pool
 	Limiter *ratelimit.Limiter
+	Keys    *hashing.Keyring // to check blocks
 	// NoBottles refuses new bottles and keeps everyone away from the sea.
 	NoBottles bool
 	// Live nudges open tabs and knows who is here. It may be nil.
@@ -163,18 +166,13 @@ func (s *Service) Draw(ctx context.Context, userID string) (Notebook, error) {
 		"DELETE FROM notebooks WHERE user_a = $1 AND kind = 'bottle' AND entry_count = 0", userID); err != nil {
 		return Notebook{}, err
 	}
-	var id string
-	err = tx.QueryRow(ctx, `
-		INSERT INTO notebooks (kind, user_a, user_b)
-		SELECT 'bottle', $1, k.user_id FROM user_keys k
+	rows, err := tx.Query(ctx, `
+		SELECT k.user_id::text FROM user_keys k
 		WHERE k.purpose = 'bottle' AND k.user_id <> $1
 		  AND NOT EXISTS (SELECT 1 FROM notebooks n WHERE (n.user_a = k.user_id OR n.user_b = k.user_id) AND `+openBottle+`)
 		  AND NOT EXISTS (SELECT 1 FROM notebook_reports r
 			WHERE (r.reporter_id = $1 AND r.reported_id = k.user_id)
 			   OR (r.reporter_id = k.user_id AND r.reported_id = $1))
-		  AND NOT EXISTS (SELECT 1 FROM blocks b JOIN identities i ON i.id_hash = b.id_hash AND i.revoked_at IS NULL
-			WHERE (b.owner_id = $1 AND i.user_id = k.user_id)
-			   OR (b.owner_id = k.user_id AND i.user_id = $1))
 		  AND (k.user_id::text = ANY($2)
 			OR EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = k.user_id AND s.last_used_at > now() - interval '1 day')
 			OR EXISTS (SELECT 1 FROM profiles p WHERE p.user_id = k.user_id)
@@ -183,13 +181,31 @@ func (s *Service) Draw(ctx context.Context, userID string) (Notebook, error) {
 			WHEN k.user_id::text = ANY($2) THEN 0
 			WHEN EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = k.user_id AND s.last_used_at > now() - interval '1 day') THEN 1
 			ELSE 2 END, random()
-		LIMIT 1
-		RETURNING id::text`, userID, s.Live.Everyone()).Scan(&id)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return Notebook{}, ErrEmptySea
-	}
+		LIMIT 20`, userID, s.Live.Everyone())
 	if err != nil {
 		return Notebook{}, err
+	}
+	readers, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return Notebook{}, err
+	}
+	var id string
+	for _, reader := range readers {
+		blocked, err := account.Blocked(ctx, tx, s.Keys, userID, reader)
+		if err != nil {
+			return Notebook{}, err
+		}
+		if blocked {
+			continue
+		}
+		if err := tx.QueryRow(ctx, "INSERT INTO notebooks (kind, user_a, user_b) VALUES ('bottle', $1, $2) RETURNING id::text",
+			userID, reader).Scan(&id); err != nil {
+			return Notebook{}, err
+		}
+		break
+	}
+	if id == "" {
+		return Notebook{}, ErrEmptySea
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return Notebook{}, err
@@ -333,11 +349,8 @@ func (s *Service) Add(ctx context.Context, userID, id string, in NewEntry) (Note
 			return Notebook{}, ErrNotReady
 		}
 	}
-	var blocked bool
-	if err := tx.QueryRow(ctx, `
-		SELECT EXISTS (SELECT 1 FROM blocks b JOIN identities i ON i.id_hash = b.id_hash AND i.revoked_at IS NULL
-			WHERE (b.owner_id = $1 AND i.user_id = $2) OR (b.owner_id = $2 AND i.user_id = $1))`, userID, peer,
-	).Scan(&blocked); err != nil {
+	blocked, err := account.Blocked(ctx, tx, s.Keys, userID, peer)
+	if err != nil {
 		return Notebook{}, err
 	}
 	if blocked {

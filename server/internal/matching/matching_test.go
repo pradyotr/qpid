@@ -77,7 +77,7 @@ const (
 
 func mustWish(t *testing.T, s *Service, user string, phones ...string) Result {
 	t.Helper()
-	r, err := s.MakeWish(context.Background(), user, ref(), phones)
+	r, err := s.MakeWish(context.Background(), user, ref(), Target{Phones: phones})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,10 +111,10 @@ func TestMutualWishMatches(t *testing.T) {
 	b := newUser(t, s, phoneB)
 
 	refAB := ref()
-	if _, err := s.MakeWish(ctx, a, refAB, []string{phoneB}); err != nil {
+	if _, err := s.MakeWish(ctx, a, refAB, Target{Phones: []string{phoneB}}); err != nil {
 		t.Fatal(err)
 	}
-	r, err := s.MakeWish(ctx, b, ref(), []string{phoneC, phoneA}) // B saved two numbers for A
+	r, err := s.MakeWish(ctx, b, ref(), Target{Phones: []string{phoneC, phoneA}}) // B saved two numbers for A
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +138,7 @@ func TestMutualWishMatches(t *testing.T) {
 	}
 
 	// Wishing again for an already-matched person is refused.
-	if _, err := s.MakeWish(ctx, a, ref(), []string{phoneB}); !errors.Is(err, ErrAlreadyMatched) {
+	if _, err := s.MakeWish(ctx, a, ref(), Target{Phones: []string{phoneB}}); !errors.Is(err, ErrAlreadyMatched) {
 		t.Fatalf("want ErrAlreadyMatched, got %v", err)
 	}
 }
@@ -178,14 +178,14 @@ func TestWishCap(t *testing.T) {
 	mustWish(t, s, a, phoneB)
 	mustWish(t, s, a, phoneC)
 	r3 := ref()
-	if _, err := s.MakeWish(ctx, a, r3, []string{phoneD}); err != nil {
+	if _, err := s.MakeWish(ctx, a, r3, Target{Phones: []string{phoneD}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.MakeWish(ctx, a, ref(), []string{phoneE}); !errors.Is(err, ErrCapReached) {
+	if _, err := s.MakeWish(ctx, a, ref(), Target{Phones: []string{phoneE}}); !errors.Is(err, ErrCapReached) {
 		t.Fatalf("4th wish: want ErrCapReached, got %v", err)
 	}
 	// Refreshing an existing wish is not a new wish, so the cap doesn't apply.
-	if _, err := s.MakeWish(ctx, a, r3, []string{phoneD}); err != nil {
+	if _, err := s.MakeWish(ctx, a, r3, Target{Phones: []string{phoneD}}); err != nil {
 		t.Fatalf("refresh must work at the cap: %v", err)
 	}
 }
@@ -195,14 +195,14 @@ func TestWithdrawCooldown(t *testing.T) {
 	ctx := context.Background()
 	a := newUser(t, s, phoneA)
 	r := ref()
-	if _, err := s.MakeWish(ctx, a, r, []string{phoneB}); err != nil {
+	if _, err := s.MakeWish(ctx, a, r, Target{Phones: []string{phoneB}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Withdraw(ctx, a, r); err != nil {
 		t.Fatal(err)
 	}
 	// A new person_ref can't get around the cooldown: it is checked on the number.
-	if _, err := s.MakeWish(ctx, a, ref(), []string{phoneB}); !errors.Is(err, ErrCooldown) {
+	if _, err := s.MakeWish(ctx, a, ref(), Target{Phones: []string{phoneB}}); !errors.Is(err, ErrCooldown) {
 		t.Fatalf("want ErrCooldown, got %v", err)
 	}
 }
@@ -212,7 +212,7 @@ func TestBlockPreventsMatch(t *testing.T) {
 	ctx := context.Background()
 	a := newUser(t, s, phoneA)
 	b := newUser(t, s, phoneB)
-	if err := s.Block(ctx, b, []string{phoneA}); err != nil {
+	if err := s.Block(ctx, b, Target{Phones: []string{phoneA}}); err != nil {
 		t.Fatal(err)
 	}
 	mustWish(t, s, a, phoneB)
@@ -225,11 +225,11 @@ func TestSelfAndDuplicate(t *testing.T) {
 	s := setup(t)
 	ctx := context.Background()
 	a := newUser(t, s, phoneA)
-	if _, err := s.MakeWish(ctx, a, ref(), []string{phoneA}); !errors.Is(err, ErrSelfWish) {
+	if _, err := s.MakeWish(ctx, a, ref(), Target{Phones: []string{phoneA}}); !errors.Is(err, ErrSelfWish) {
 		t.Fatalf("want ErrSelfWish, got %v", err)
 	}
 	mustWish(t, s, a, phoneB)
-	if _, err := s.MakeWish(ctx, a, ref(), []string{phoneB}); !errors.Is(err, ErrDuplicateTarget) {
+	if _, err := s.MakeWish(ctx, a, ref(), Target{Phones: []string{phoneB}}); !errors.Is(err, ErrDuplicateTarget) {
 		t.Fatalf("want ErrDuplicateTarget, got %v", err)
 	}
 }
@@ -252,7 +252,7 @@ func TestConcurrentMutualWishesMatchOnce(t *testing.T) {
 			go func(i int, user, target string) {
 				defer wg.Done()
 				<-start
-				results[i], errs[i] = s.MakeWish(context.Background(), user, ref(), []string{target})
+				results[i], errs[i] = s.MakeWish(context.Background(), user, ref(), Target{Phones: []string{target}})
 			}(i, pair[0], pair[1])
 		}
 		close(start)

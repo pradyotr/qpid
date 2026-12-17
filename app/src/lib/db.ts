@@ -363,6 +363,11 @@ export async function matchForPerson(personRef: string): Promise<MatchRow | null
   return r ? toMatch(r) : null;
 }
 
+export async function allMatches(): Promise<MatchRow[]> {
+  const db = await getDb();
+  return (await db.getAllAsync<MatchDbRow>('SELECT * FROM matches ORDER BY matched_at DESC')).map(toMatch);
+}
+
 export async function unseenMatches(): Promise<MatchRow[]> {
   const db = await getDb();
   return (await db.getAllAsync<MatchDbRow>('SELECT * FROM matches WHERE seen = 0 ORDER BY matched_at DESC')).map(toMatch);

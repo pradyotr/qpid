@@ -1,19 +1,26 @@
 import { useCallback, useState } from 'react';
-import { Alert, FlatList, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { FlatList, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert } from '../../lib/alert';
+import { usePane } from '../../lib/pane';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { api, ApiError } from '../../lib/api';
 import * as db from '../../lib/db';
 import type { Note, Person, Wish } from '../../lib/types';
-import { isLive } from '../../lib/types';
+import { isLive, reachable } from '../../lib/types';
+import { onNews } from '../../lib/live';
 import { daysLeft, lifeLeft } from '../../lib/wishes';
 import { matchNotebookId } from '../../lib/notebooks';
 import { confirmDelete } from '../../notes/deleteLetter';
 import { styleFor } from '../../notes/styles';
 import { PageView } from '../../components/PageView';
 import { BeatingHeart } from '../../components/Heart';
+import { Avatar } from '../../components/Form';
 import { Body, Card, Hand, PillButton } from '../../components/ui';
 import { colors, fonts, radius, shadow } from '../../theme';
+
+const WEB = Platform.OS === 'web';
+const goBack = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
 export default function PersonScreen() {
   const { ref } = useLocalSearchParams<{ ref: string }>();
@@ -30,7 +37,12 @@ export default function PersonScreen() {
     setNotes(n);
   }, [ref]);
 
-  useFocusEffect(useCallback(() => { load(); }, [load]));
+  useFocusEffect(useCallback(() => {
+    load();
+    return onNews(() => {
+      load();
+    });
+  }, [load]));
 
   if (!person) return <View style={{ flex: 1, backgroundColor: colors.cream }} />;
   const live = isLive(wish);
@@ -73,7 +85,7 @@ export default function PersonScreen() {
           style: next ? 'destructive' : 'default',
           onPress: async () => {
             try {
-              await (next ? api.block(person.phones) : api.unblock(person.phones));
+              await (next ? api.block(person) : api.unblock(person));
               await db.setBlocked(person.ref, next);
               load();
             } catch (e) {
@@ -85,20 +97,40 @@ export default function PersonScreen() {
     );
   };
 
+  const report = () => {
+    const send = (reason: string) => async () => {
+      try {
+        await api.reportProfile(person.profile!.id, reason);
+        Alert.alert('thank you', "we'll look at this profile. they won't know who told us.");
+      } catch (e) {
+        Alert.alert('hmm', e instanceof ApiError ? e.message : 'something went wrong');
+      }
+    };
+    Alert.alert(`what's wrong with @${person.profile!.username}?`, 'your letters stay private. we only look at the profile.', [
+      { text: 'they pretend to be someone else', onPress: send('pretends to be someone else') },
+      { text: 'a bad picture, name or bio', onPress: send('bad picture, name or bio') },
+      { text: 'go back', style: 'cancel' },
+    ]);
+  };
+
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.cream }} edges={['top']}>
       <FlatList
         data={notes}
         keyExtractor={(n) => n.id}
-        contentContainerStyle={{ padding: 20, gap: 16, paddingBottom: 120 }}
+        contentContainerStyle={{ width: '100%', maxWidth: 600, alignSelf: 'center', padding: 20, gap: 16, paddingBottom: 120 }}
         ListHeaderComponent={
           <View style={{ gap: 16, marginBottom: 4 }}>
-            <Pressable onPress={() => router.back()} hitSlop={12}>
+            <Pressable onPress={goBack} hitSlop={12} role="button">
               <Body soft>‹ back</Body>
             </Pressable>
-            <View>
-              <Text style={styles.to}>letters to</Text>
-              <Hand size={44}>{person.name}</Hand>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+              {person.profile && <Avatar name={person.name} picture={person.profile.picture} size={68} />}
+              <View style={{ flex: 1 }}>
+                <Text style={styles.to}>letters to</Text>
+                <Hand size={44}>{person.name}</Hand>
+                {person.profile && <Body soft>@{person.profile.username}</Body>}
+              </View>
             </View>
 
             <Card style={{ gap: 10 }}>
@@ -124,11 +156,15 @@ export default function PersonScreen() {
                   </View>
                   <Pressable onPress={withdraw}><Body soft style={{ fontSize: 13 }}>take back my wish</Body></Pressable>
                 </>
-              ) : !person.phones.length ? (
+              ) : !reachable(person) ? (
                 <>
                   <Hand size={24}>just for your diary 🤍</Hand>
-                  <Body soft>you only have a name here. add their number if you'd like to send a wish one day.</Body>
-                  <PillButton kind="soft" label="add their number" onPress={() => router.push({ pathname: '/pick', params: { addTo: person.ref } })} />
+                  <Body soft>
+                    {WEB
+                      ? "you only have a name here. find their profile if you'd like to send a wish one day."
+                      : "you only have a name here. add their number if you'd like to send a wish one day."}
+                  </Body>
+                  <PillButton kind="soft" label={WEB ? 'find their profile' : 'add their number'} onPress={() => router.push({ pathname: '/pick', params: { addTo: person.ref } })} />
                 </>
               ) : (
                 <>
@@ -146,12 +182,19 @@ export default function PersonScreen() {
           </View>
         }
         renderItem={({ item }) => <NotePreview note={item} name={person.name} onPress={() => router.push(`/note/${item.id}`)} onHold={() => confirmDelete(item, load)} />}
-        ListFooterComponent={!person.phones.length ? undefined : (
-          <Pressable onPress={toggleBlock} style={{ alignItems: 'center', marginTop: 20 }}>
-            <Body soft style={{ fontSize: 13 }}>
-              {person.blocked ? 'allow matching with them again' : 'never match me with them'}
-            </Body>
-          </Pressable>
+        ListFooterComponent={!reachable(person) ? undefined : (
+          <View style={{ alignItems: 'center', marginTop: 20, gap: 14 }}>
+            <Pressable onPress={toggleBlock} role="button">
+              <Body soft style={{ fontSize: 13 }}>
+                {person.blocked ? 'allow matching with them again' : 'never match me with them'}
+              </Body>
+            </Pressable>
+            {person.profile && (
+              <Pressable onPress={report} role="button">
+                <Body soft style={{ fontSize: 13 }}>report this profile</Body>
+              </Pressable>
+            )}
+          </View>
         )}
       />
       <View style={styles.fab} pointerEvents="box-none">
@@ -164,8 +207,8 @@ export default function PersonScreen() {
 /** A small preview of one letter. Tap it to read or edit the letter. Hold it to delete it. */
 function NotePreview({ note, name, onPress, onHold }: { note: Note; name: string; onPress: () => void; onHold: () => void }) {
   const style = styleFor(note.style);
-  const { width: screen } = useWindowDimensions();
-  const width = screen - 40;
+  const { width: screen } = usePane();
+  const width = Math.min(600, screen) - 40;
   const date = new Date(note.createdAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
   return (
     <Pressable onPress={onPress} onLongPress={onHold} style={({ pressed }) => pressed && { transform: [{ scale: 0.985 }] }}>

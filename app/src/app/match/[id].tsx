@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Alert, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import { Alert } from '../../lib/alert';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as Haptics from 'expo-haptics';
@@ -77,7 +78,7 @@ export default function MatchScreen() {
         </Body>
       </Animated.View>
 
-      <Animated.View style={[{ gap: 10, padding: 22 }, textStyle]}>
+      <Animated.View style={[{ width: '100%', maxWidth: 520, alignSelf: 'center', gap: 10, padding: 22 }, textStyle]}>
         <PillButton label="📖  open your notebook" onPress={openNotebook} />
         <PillButton kind="ghost" label="maybe later" onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
       </Animated.View>

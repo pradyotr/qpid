@@ -22,6 +22,7 @@ import (
 	"github.com/pradyotr/qpid/server/internal/matching"
 	"github.com/pradyotr/qpid/server/internal/notebook"
 	"github.com/pradyotr/qpid/server/internal/ratelimit"
+	"github.com/pradyotr/qpid/server/internal/vault"
 )
 
 // client is one browser.
@@ -60,7 +61,8 @@ func setup(t *testing.T) *client {
 	s := &Server{
 		Live: hub, Admin: &admin.Admin{DB: pool, Live: hub, Limiter: l, Password: "open sesame"},
 		DB: pool, Auth: &auth.Service{DB: pool, Keys: keys, SMS: auth.LogSMS{}, Limiter: l},
-		Matching: &matching.Service{DB: pool, Keys: keys, Limiter: l}, Notebooks: &notebook.Service{DB: pool, Limiter: l, Live: hub},
+		Matching: &matching.Service{DB: pool, Keys: keys, Limiter: l}, Notebooks: &notebook.Service{DB: pool, Keys: keys, Limiter: l, Live: hub},
+		Vault:    &vault.Service{DB: pool, Limiter: l, Live: hub},
 		OpenAuth: true, SecureCookies: true,
 	}
 	return &client{t: t, h: s.Routes(), db: pool}
@@ -208,6 +210,18 @@ func TestLoginRecoverAndChangePassword(t *testing.T) {
 	b.do(401, "GET", "/v1/me", nil)
 	r.code(401, "bad_login", "POST", "/v1/auth/login", login("priya", 2))
 	r.do(200, "POST", "/v1/auth/login", login("priya", 3))
+
+	// A new recovery code replaces the old one.
+	fresh := obj{"old_auth_key": k(3, 32), "salt": k(3, 16), "auth_key": k(3, 32), "vault_by_password": k(3, 72), "platform": "web", "recovery_key": k(50, 32)}
+	r.code(400, "bad_keys", "POST", "/v1/auth/password", fresh)
+	fresh["vault_by_recovery"] = k(51, 72)
+	r.do(200, "POST", "/v1/auth/password", fresh)
+	if _, err := c.db.Exec(context.Background(), "TRUNCATE rate_limits"); err != nil {
+		t.Fatal(err)
+	}
+	r.code(401, "bad_recovery", "POST", "/v1/auth/recover/start", start)
+	start["recovery_key"] = k(50, 32)
+	r.do(200, "POST", "/v1/auth/recover/start", start)
 
 	// Guessing stops working after a while, even with the right password.
 	g := c.another()

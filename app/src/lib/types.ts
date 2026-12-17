@@ -6,7 +6,14 @@ export type Person = {
   phones: string[]; // E.164. Empty for someone you only know by name: no wishes until you add a number
   createdAt: number;
   blocked: boolean;
+  /** Their profile, if you chose one. Only on the website for now. */
+  profile?: ProfileLink;
 };
+
+export type ProfileLink = { id: string; username: string; picture: string | null };
+
+/** Can a wish reach them? Not if you only have a name. */
+export const reachable = (p: Person) => p.phones.length > 0 || !!p.profile;
 
 // One pen stroke. Points are [x, y, pressure], with x and y divided by the canvas
 // width. A note then looks the same at any size.

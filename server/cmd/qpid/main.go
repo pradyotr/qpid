@@ -22,6 +22,7 @@ import (
 	"github.com/pradyotr/qpid/server/internal/notebook"
 	"github.com/pradyotr/qpid/server/internal/push"
 	"github.com/pradyotr/qpid/server/internal/ratelimit"
+	"github.com/pradyotr/qpid/server/internal/vault"
 )
 
 func main() {
@@ -75,7 +76,7 @@ func run() error {
 	go (&push.Worker{DB: pool, Sender: sender}).Run(ctx)
 
 	hub := live.New()
-	books := &notebook.Service{DB: pool, Limiter: limiter, NoBottles: !cfg.Lab, Live: hub}
+	books := &notebook.Service{DB: pool, Keys: keys, Limiter: limiter, NoBottles: !cfg.Lab, Live: hub}
 	hub.OnChange = func(userID string, here bool) {
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
@@ -92,6 +93,7 @@ func run() error {
 			Matching:      &matching.Service{DB: pool, Keys: keys, Limiter: limiter, Live: hub},
 			Notebooks:     books,
 			Live:          hub,
+			Vault:         &vault.Service{DB: pool, Limiter: limiter, Live: hub},
 			Admin:         &admin.Admin{DB: pool, Live: hub, Limiter: limiter, Password: cfg.AdminPassword},
 			TrustProxy:    cfg.TrustProxy,
 			OpenAuth:      cfg.Auth == "open",
