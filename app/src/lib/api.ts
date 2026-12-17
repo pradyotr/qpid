@@ -111,15 +111,16 @@ export type ServerNotification = { id: number; kind: 'match' | 'bottle' | 'noteb
 
 export const api = {
   /** An anonymous account, for the website, or the account that this browser already has. The session comes as a cookie. Ask for the age first. */
-  guest: () => call<{ user_id: string; new_user: boolean }>('POST', '/v1/auth/guest', { adult: true, platform: 'web' }),
+  guest: (bot_token?: string) => call<{ user_id: string; new_user: boolean }>('POST', '/v1/auth/guest', { adult: true, platform: 'web', bot_token }),
   // Accounts with a password, for the website. secrets.web.ts makes the keys: the password is never sent.
-  signUp: (x: Secrets & { username: string; display_name: string; recovery_key: string; vault_by_recovery: string }) =>
+  signUp: (x: Secrets & { username: string; display_name: string; recovery_key: string; vault_by_recovery: string; bot_token?: string }) =>
     call<{ user_id: string }>('POST', '/v1/auth/signup', { ...x, adult: true, platform: 'web' }),
   salt: (username: string) => call<{ salt: string }>('POST', '/v1/auth/salt', { username }),
-  login: (username: string, authKey: string) =>
-    call<{ vault_by_password: string }>('POST', '/v1/auth/login', { username, auth_key: authKey, platform: 'web' }),
-  startRecovery: (username: string, recoveryKey: string) =>
-    call<{ vault_by_recovery: string }>('POST', '/v1/auth/recover/start', { username, recovery_key: recoveryKey }),
+  /** After a few wrong passwords this fails with `bot_check`: then it needs a token from BotCheck.tsx. */
+  login: (username: string, authKey: string, bot_token?: string) =>
+    call<{ vault_by_password: string }>('POST', '/v1/auth/login', { username, auth_key: authKey, platform: 'web', bot_token }),
+  startRecovery: (username: string, recoveryKey: string, bot_token?: string) =>
+    call<{ vault_by_recovery: string }>('POST', '/v1/auth/recover/start', { username, recovery_key: recoveryKey, bot_token }),
   recover: (x: Secrets & { username: string; recovery_key: string }) => call<void>('POST', '/v1/auth/recover', { ...x, platform: 'web' }),
   changePassword: (x: Secrets & { old_auth_key: string; recovery_key?: string; vault_by_recovery?: string }) => call<void>('POST', '/v1/auth/password', { ...x, platform: 'web' }),
 
@@ -135,7 +136,7 @@ export const api = {
   vaultChanges: (after: number) => call<{ items: { id: string; rev: number; box: string | null }[] | null }>('GET', `/v1/vault?after=${after}`),
   putVaultItem: (id: string, box: string | null) => call<{ rev: number }>('PUT', `/v1/vault/${id}`, { box }),
 
-  authMode: () => call<{ mode: 'otp' | 'open' }>('GET', '/v1/auth/mode'),
+  authMode: () => call<{ mode: 'otp' | 'open'; turnstile?: string }>('GET', '/v1/auth/mode'),
   /** LAB ONLY: works only when the server runs with QPID_AUTH=open. */
   openLogin: (phone: string, platform: string) =>
     call<{ token: string; user_id: string; new_user: boolean }>('POST', '/v1/auth/open', { phone, platform }),

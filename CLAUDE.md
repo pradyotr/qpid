@@ -53,7 +53,9 @@ The website ships before the store app. It uses the same Expo code (react-native
 - Notifications are only inside the site for now. Never hint at a wish that is not mutual.
 - **Reports:** the reporter's browser sends the NaCl shared key for that pair, and `/admin` (`QPID_ADMIN_PASSWORD`) opens the stored
   boxes with it. Closing a report deletes the key. Bottles have no photos: `assemble` drops any that arrive.
-- **Before bottles go public:** a bot check at sign-up, and something that stops a banned guest from coming back as a new one.
+- **Bot check** (`server/internal/botcheck`, `app/src/components/BotCheck.tsx`): Cloudflare Turnstile for a new guest or profile, and at
+  sign-in after 3 wrong passwords for a username or 10 from an address. Production needs real keys. If Cloudflare is down, people get in.
+- **Before bottles go public:** something that stops a banned guest from coming back as a new one.
 - **Web code:** `*.web.ts(x)` files replace their neighbours. Both must have the same ending, or Metro picks the wrong one.
   Screens in `src/app/*.web.tsx`, `join.tsx` and `login.tsx` are only in builds with `QPID_WEB=1`. Screens take their width from `usePane`. In screens that the website uses, `Alert` comes from `lib/alert`.
 - Order: accounts, live bottles, moderation, guest web UI, profiles, letters, search, sync (all done) → email → launch. Instagram later, by a code in a DM.

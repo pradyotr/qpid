@@ -36,6 +36,8 @@ services:
       QPID_AUTH: otp
       QPID_SMS: ${QPID_SMS:?}
       QPID_PUSH: expo
+      QPID_TURNSTILE_SITE_KEY: ${QPID_TURNSTILE_SITE_KEY:?}
+      QPID_TURNSTILE_SECRET: ${QPID_TURNSTILE_SECRET:?}
       QPID_TRUST_PROXY: "true"
     logging: *logging
 

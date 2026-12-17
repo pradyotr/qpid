@@ -16,6 +16,7 @@ import (
 
 	"github.com/pradyotr/qpid/server/internal/admin"
 	"github.com/pradyotr/qpid/server/internal/auth"
+	"github.com/pradyotr/qpid/server/internal/botcheck"
 	"github.com/pradyotr/qpid/server/internal/db"
 	"github.com/pradyotr/qpid/server/internal/hashing"
 	"github.com/pradyotr/qpid/server/internal/live"
@@ -34,7 +35,9 @@ type client struct {
 	header map[string]string
 }
 
-func setup(t *testing.T) *client {
+func setup(t *testing.T) *client { return setupWith(t, nil) }
+
+func setupWith(t *testing.T, bots *botcheck.Checker) *client {
 	t.Helper()
 	url := os.Getenv("QPID_TEST_DATABASE_URL")
 	if url == "" {
@@ -63,7 +66,7 @@ func setup(t *testing.T) *client {
 		DB: pool, Auth: &auth.Service{DB: pool, Keys: keys, SMS: auth.LogSMS{}, Limiter: l},
 		Matching: &matching.Service{DB: pool, Keys: keys, Limiter: l}, Notebooks: &notebook.Service{DB: pool, Keys: keys, Limiter: l, Live: hub},
 		Vault:    &vault.Service{DB: pool, Limiter: l, Live: hub},
-		OpenAuth: true, SecureCookies: true,
+		OpenAuth: true, SecureCookies: true, Bots: bots,
 	}
 	return &client{t: t, h: s.Routes(), db: pool}
 }
@@ -170,6 +173,40 @@ func TestOneGuestPerBrowser(t *testing.T) {
 	other.do(200, "POST", "/v1/auth/guest", guest)
 	other.do(204, "PUT", "/v1/keys", obj{"bottle": k(3, 32), "match": k(4, 32)})
 	other.code(409, "empty_sea", "POST", "/v1/bottles", nil)
+}
+
+func TestBotCheck(t *testing.T) {
+	cf := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(obj{"success": r.FormValue("response") == "person"}) //nolint:errcheck
+	}))
+	defer cf.Close()
+	c := setupWith(t, &botcheck.Checker{SiteKey: "public", Secret: "s", URL: cf.URL, Client: cf.Client()})
+	if m := c.do(200, "GET", "/v1/auth/mode", nil); m["turnstile"] != "public" {
+		t.Fatalf("mode: %v", m)
+	}
+	with := func(in obj, token string) obj { in["bot_token"] = token; return in }
+	guest := func() obj { return obj{"adult": true, "platform": "web"} }
+
+	c.code(403, "bot_check", "POST", "/v1/auth/guest", guest())
+	c.code(403, "bot_check", "POST", "/v1/auth/guest", with(guest(), "bot"))
+	c.do(200, "POST", "/v1/auth/guest", with(guest(), "person"))
+	c.do(200, "POST", "/v1/auth/guest", guest())              // the account is here already
+	c.do(200, "POST", "/v1/auth/signup", signUp("guesty", 1)) // and was checked as a guest
+
+	n := c.another()
+	n.code(403, "bot_check", "POST", "/v1/auth/signup", signUp("priya", 1))
+	n.do(200, "POST", "/v1/auth/signup", with(signUp("priya", 1), "person"))
+
+	// Signing in needs no check, until there were a few wrong passwords.
+	l := c.another()
+	l.do(200, "POST", "/v1/auth/login", login("priya", 1))
+	for range 3 {
+		l.code(401, "bad_login", "POST", "/v1/auth/login", login("Priya", 2))
+	}
+	l.code(403, "bot_check", "POST", "/v1/auth/login", login("priya", 1))
+	l.code(401, "bad_login", "POST", "/v1/auth/login", with(login("priya", 2), "person"))
+	l.do(200, "POST", "/v1/auth/login", with(login("priya", 1), "person"))
+	l.do(200, "POST", "/v1/auth/login", login("guesty", 1)) // others are not affected
 }
 
 func TestLevelsLimitWishes(t *testing.T) {

@@ -5,34 +5,39 @@ import (
 	"errors"
 	"os"
 	"strconv"
+	"strings"
 )
 
 // Config holds the server settings.
 type Config struct {
-	Addr          string // QPID_ADDR, default :8080
-	Lab           bool   // QPID_ENV: "lab" turns on unapproved features and allows the test settings. Default "production"
-	DatabaseURL   string // QPID_DATABASE_URL
-	Peppers       string // QPID_PEPPERS, "1:BASE64[,2:BASE64]". Production: load from KMS.
-	PepperCurrent int    // QPID_PEPPER_CURRENT, default 1
-	Auth          string // QPID_AUTH: "otp" (default) or "open" (lab only: phone number, no code)
-	SMS           string // QPID_SMS: "log" (lab only) — real providers to come
-	Push          string // QPID_PUSH: "log" or "expo"
-	AdminPassword string // QPID_ADMIN_PASSWORD: opens /admin. Empty turns that page off
-	TrustProxy    bool   // QPID_TRUST_PROXY: read the client IP from X-Forwarded-For
+	Addr            string // QPID_ADDR, default :8080
+	Lab             bool   // QPID_ENV: "lab" turns on unapproved features and allows the test settings. Default "production"
+	DatabaseURL     string // QPID_DATABASE_URL
+	Peppers         string // QPID_PEPPERS, "1:BASE64[,2:BASE64]". Production: load from KMS.
+	PepperCurrent   int    // QPID_PEPPER_CURRENT, default 1
+	Auth            string // QPID_AUTH: "otp" (default) or "open" (lab only: phone number, no code)
+	SMS             string // QPID_SMS: "log" (lab only) — real providers to come
+	Push            string // QPID_PUSH: "log" or "expo"
+	AdminPassword   string // QPID_ADMIN_PASSWORD: opens /admin. Empty turns that page off
+	TurnstileKey    string // QPID_TURNSTILE_SITE_KEY and QPID_TURNSTILE_SECRET: the bot check. Production needs both
+	TurnstileSecret string
+	TrustProxy      bool // QPID_TRUST_PROXY: read the client IP from X-Forwarded-For
 }
 
 // Load reads the environment.
 func Load() (Config, error) {
 	c := Config{
-		Addr:          env("QPID_ADDR", ":8080"),
-		DatabaseURL:   os.Getenv("QPID_DATABASE_URL"),
-		Peppers:       os.Getenv("QPID_PEPPERS"),
-		PepperCurrent: 1,
-		Auth:          env("QPID_AUTH", "otp"),
-		SMS:           env("QPID_SMS", "log"),
-		Push:          env("QPID_PUSH", "log"),
-		AdminPassword: os.Getenv("QPID_ADMIN_PASSWORD"),
-		TrustProxy:    os.Getenv("QPID_TRUST_PROXY") == "true",
+		Addr:            env("QPID_ADDR", ":8080"),
+		DatabaseURL:     os.Getenv("QPID_DATABASE_URL"),
+		Peppers:         os.Getenv("QPID_PEPPERS"),
+		PepperCurrent:   1,
+		Auth:            env("QPID_AUTH", "otp"),
+		SMS:             env("QPID_SMS", "log"),
+		Push:            env("QPID_PUSH", "log"),
+		AdminPassword:   os.Getenv("QPID_ADMIN_PASSWORD"),
+		TurnstileKey:    os.Getenv("QPID_TURNSTILE_SITE_KEY"),
+		TurnstileSecret: os.Getenv("QPID_TURNSTILE_SECRET"),
+		TrustProxy:      os.Getenv("QPID_TRUST_PROXY") == "true",
 	}
 	if v := os.Getenv("QPID_PEPPER_CURRENT"); v != "" {
 		n, err := strconv.Atoi(v)
@@ -55,8 +60,15 @@ func Load() (Config, error) {
 		if n := len(c.AdminPassword); n > 0 && n < 16 {
 			return c, errors.New("QPID_ADMIN_PASSWORD needs at least 16 characters")
 		}
+		// Cloudflare's test keys, which let everyone in, have 20 zeros in a row.
+		if c.TurnstileKey == "" || c.TurnstileSecret == "" || strings.Contains(c.TurnstileSecret, "00000000000000000000") {
+			return c, errors.New("production needs a bot check: set QPID_TURNSTILE_SITE_KEY and QPID_TURNSTILE_SECRET")
+		}
 	default:
 		return c, errors.New(`QPID_ENV must be "lab" or "production"`)
+	}
+	if (c.TurnstileKey == "") != (c.TurnstileSecret == "") {
+		return c, errors.New("set both QPID_TURNSTILE_SITE_KEY and QPID_TURNSTILE_SECRET, or neither")
 	}
 	if c.Auth != "otp" && c.Auth != "open" {
 		return c, errors.New(`QPID_AUTH must be "otp" or "open"`)

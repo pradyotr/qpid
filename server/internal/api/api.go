@@ -16,6 +16,7 @@ import (
 	"github.com/pradyotr/qpid/server/internal/account"
 	"github.com/pradyotr/qpid/server/internal/admin"
 	"github.com/pradyotr/qpid/server/internal/auth"
+	"github.com/pradyotr/qpid/server/internal/botcheck"
 	"github.com/pradyotr/qpid/server/internal/live"
 	"github.com/pradyotr/qpid/server/internal/matching"
 	"github.com/pradyotr/qpid/server/internal/notebook"
@@ -33,6 +34,7 @@ type Server struct {
 	Vault      *vault.Service
 	Admin      *admin.Admin // may be nil
 	TrustProxy bool
+	Bots       *botcheck.Checker // nil: no bot check
 	// OpenAuth enables POST /v1/auth/open: sign in with only a phone number.
 	// TESTING ONLY. It must never be on in production.
 	OpenAuth bool
@@ -54,7 +56,8 @@ func (s *Server) Routes() http.Handler {
 		if s.OpenAuth {
 			mode = "open"
 		}
-		writeJSON(w, http.StatusOK, map[string]string{"mode": mode})
+		// turnstile is the public key of the bot check, or empty.
+		writeJSON(w, http.StatusOK, map[string]string{"mode": mode, "turnstile": s.Bots.Key()})
 	})
 	if s.OpenAuth {
 		mux.HandleFunc("POST /v1/auth/open", s.openLogin)
@@ -379,6 +382,7 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 		auth.ErrRateLimited:         {http.StatusTooManyRequests, "rate_limited"},
 		auth.ErrInvalidCode:         {http.StatusUnauthorized, "invalid_code"},
 		auth.ErrUnauthorized:        {http.StatusUnauthorized, "unauthorized"},
+		botcheck.ErrBot:             {http.StatusForbidden, "bot_check"},
 		auth.ErrBanned:              {http.StatusForbidden, "banned"},
 		auth.ErrBadLogin:            {http.StatusUnauthorized, "bad_login"},
 		auth.ErrBadRecovery:         {http.StatusUnauthorized, "bad_recovery"},

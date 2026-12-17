@@ -5,6 +5,7 @@ import { router } from 'expo-router';
 import { ApiError } from '../lib/api';
 import { useMe, useSession } from '../lib/session.web';
 import { Field, FormPage, Link } from '../components/Form';
+import { BotCheckError, useBotCheck } from '../components/BotCheck';
 import { Body, Card, Hand, PillButton } from '../components/ui';
 import { colors } from '../theme';
 
@@ -12,6 +13,7 @@ import { colors } from '../theme';
 export default function Login() {
   const { signIn, recover } = useSession();
   const me = useMe();
+  const bots = useBotCheck(false);
   const [lost, setLost] = useState(false);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -26,10 +28,10 @@ export default function Login() {
     setBusy(true);
     setError('');
     try {
-      await (lost ? recover(username, code, password) : signIn(username, password));
+      await (lost ? recover(username, code, password, bots.check) : signIn(username, password, bots.check));
       router.replace('/');
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'something went wrong. try again?');
+      setError(e instanceof ApiError || e instanceof BotCheckError ? e.message : 'something went wrong. try again?');
       setBusy(false);
     }
   };
@@ -62,6 +64,7 @@ export default function Login() {
       />
       <PillButton label={busy ? 'opening your letters…' : lost ? 'set it and sign in' : 'sign in'} onPress={go} disabled={!ready || busy} />
       {!!error && <Body style={{ color: colors.wax }}>{error}</Body>}
+      {bots.view}
       <View style={{ gap: 6 }}>
         <Link label={lost ? 'i remember my password' : 'i forgot my password'} onPress={turn} />
         <Link label="make a profile" onPress={() => router.replace('/join')} />

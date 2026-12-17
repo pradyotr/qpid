@@ -5,6 +5,7 @@ import { router } from 'expo-router';
 import { api, ApiError } from '../lib/api';
 import { useMe, useSession } from '../lib/session.web';
 import { Check, Field, FormPage, Link, RecoveryCode } from '../components/Form';
+import { BotCheckError, useBotCheck } from '../components/BotCheck';
 import { Body, Hand, PillButton } from '../components/ui';
 import { colors } from '../theme';
 
@@ -22,6 +23,7 @@ export default function Join() {
   const [code, setCode] = useState('');
 
   const guest = !!me && !me.profile;
+  const bots = useBotCheck(!guest);
   const ready = name.trim() && username.trim().length >= 3 && password.length >= 10 && (adult || guest);
 
   const go = async () => {
@@ -29,9 +31,9 @@ export default function Join() {
     setBusy(true);
     setError('');
     try {
-      setCode(await signUp(username, name, password));
+      setCode(await signUp(username, name, password, bots.check));
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'something went wrong. try again?');
+      setError(e instanceof ApiError || e instanceof BotCheckError ? e.message : 'something went wrong. try again?');
       setBusy(false);
     }
   };
@@ -67,6 +69,7 @@ export default function Join() {
       {!guest && <Check on={adult} onChange={setAdult} label="i'm 18 or older" />}
       <PillButton label={busy ? 'making your profile…' : 'make my profile'} onPress={go} disabled={!ready || busy} />
       {!!error && <Body style={{ color: colors.wax }}>{error}</Body>}
+      {bots.view}
       <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
         <Body soft>already have one?</Body>
         <Link label="sign in" onPress={() => router.replace('/login')} />

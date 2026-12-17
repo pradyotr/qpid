@@ -1,8 +1,10 @@
 package api
 
 import (
+	"errors"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/pradyotr/qpid/server/internal/account"
 	"github.com/pradyotr/qpid/server/internal/auth"
@@ -21,6 +23,53 @@ func (s *Server) accountRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/auth/recover/start", s.startRecovery)
 	mux.HandleFunc("POST /v1/auth/recover", s.recoverAccount)
 	mux.Handle("POST /v1/auth/password", s.authed(s.changePassword))
+}
+
+// After this many wrong passwords or codes in an hour, the next tries need a bot check.
+const (
+	failsPerUser = 3
+	failsPerIP   = 10
+)
+
+func failKeys(username, ip string) (user, addr string) {
+	if clean, err := account.CleanUsername(username); err == nil {
+		username = clean
+	} else {
+		username = "?" // not a username, so don't fill the table with them
+	}
+	return "fail:user:" + username, "fail:ip:" + ip
+}
+
+// checkAfterFails asks for a bot check only when someone seems to be guessing.
+func (s *Server) checkAfterFails(r *http.Request, username, token string) error {
+	if s.Bots == nil {
+		return nil
+	}
+	user, addr := failKeys(username, s.clientIP(r))
+	byUser, err := s.Auth.Limiter.Count(r.Context(), user, time.Hour)
+	if err != nil {
+		return err
+	}
+	byIP, err := s.Auth.Limiter.Count(r.Context(), addr, time.Hour)
+	if err != nil {
+		return err
+	}
+	if byUser < failsPerUser && byIP < failsPerIP {
+		return nil
+	}
+	return s.Bots.Check(r.Context(), token)
+}
+
+func (s *Server) countFail(r *http.Request, username string, err error) {
+	if !errors.Is(err, auth.ErrBadLogin) && !errors.Is(err, auth.ErrBadRecovery) {
+		return
+	}
+	user, addr := failKeys(username, s.clientIP(r))
+	for _, k := range []string{user, addr} {
+		if _, err := s.Auth.Limiter.Allow(r.Context(), k, 1, time.Hour); err != nil {
+			slog.Error("count fail", "err", err)
+		}
+	}
 }
 
 // setCookie sets the session cookie. An empty token removes it.
@@ -69,12 +118,17 @@ func (s *Server) guest(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Adult    bool   `json:"adult"`
 		Platform string `json:"platform"`
+		BotToken string `json:"bot_token"`
 	}
 	if !readJSON(w, r, &in) {
 		return
 	}
 	if userID, err := s.Auth.Authenticate(r.Context(), sessionToken(r)); err == nil {
 		writeJSON(w, http.StatusOK, auth.Session{UserID: userID})
+		return
+	}
+	if err := s.Bots.Check(r.Context(), in.BotToken); err != nil {
+		s.fail(w, err)
 		return
 	}
 	sess, err := s.Auth.Guest(r.Context(), in.Adult, in.Platform, s.clientIP(r))
@@ -86,7 +140,10 @@ func (s *Server) guest(w http.ResponseWriter, r *http.Request) {
 
 // signUp also works while signed in: a guest then keeps the account and its bottles.
 func (s *Server) signUp(w http.ResponseWriter, r *http.Request) {
-	var in auth.NewProfile
+	var in struct {
+		auth.NewProfile
+		BotToken string `json:"bot_token"`
+	}
 	if !readJSON(w, r, &in) {
 		return
 	}
@@ -98,8 +155,11 @@ func (s *Server) signUp(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, err)
 			return
 		}
+	} else if err := s.Bots.Check(r.Context(), in.BotToken); err != nil { // a guest was checked already
+		s.fail(w, err)
+		return
 	}
-	sess, err := s.Auth.SignUp(r.Context(), userID, in, s.clientIP(r))
+	sess, err := s.Auth.SignUp(r.Context(), userID, in.NewProfile, s.clientIP(r))
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -127,11 +187,17 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		Username string `json:"username"`
 		AuthKey  []byte `json:"auth_key"`
 		Platform string `json:"platform"`
+		BotToken string `json:"bot_token"`
 	}
 	if !readJSON(w, r, &in) {
 		return
 	}
+	if err := s.checkAfterFails(r, in.Username, in.BotToken); err != nil {
+		s.fail(w, err)
+		return
+	}
 	out, err := s.Auth.Login(r.Context(), in.Username, in.AuthKey, in.Platform, s.clientIP(r))
+	s.countFail(r, in.Username, err)
 	if err == nil {
 		s.leaveGuest(r, out.UserID)
 		s.handOver(w, in.Platform, &out.Session)
@@ -143,11 +209,17 @@ func (s *Server) startRecovery(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Username    string `json:"username"`
 		RecoveryKey []byte `json:"recovery_key"`
+		BotToken    string `json:"bot_token"`
 	}
 	if !readJSON(w, r, &in) {
 		return
 	}
+	if err := s.checkAfterFails(r, in.Username, in.BotToken); err != nil {
+		s.fail(w, err)
+		return
+	}
 	box, err := s.Auth.StartRecovery(r.Context(), in.Username, in.RecoveryKey, s.clientIP(r))
+	s.countFail(r, in.Username, err)
 	s.reply(w, map[string][]byte{"vault_by_recovery": box}, err)
 }
 

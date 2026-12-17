@@ -33,6 +33,10 @@ services:
       QPID_SMS: log
       QPID_PUSH: log
       QPID_TRUST_PROXY: "true"
+      # Cloudflare's test keys: the bot check always passes. To test others, see
+      # https://developers.cloudflare.com/turnstile/troubleshooting/testing/
+      QPID_TURNSTILE_SITE_KEY: 1x00000000000000000000AA
+      QPID_TURNSTILE_SECRET: 1x0000000000000000000000000000000AA
       # DEV ONLY password for http://localhost:8090/admin (with any user name).
       QPID_ADMIN_PASSWORD: qpid-local-admin
 

@@ -9,15 +9,28 @@ import { fromPassword, fromRecoveryCode, lock, newRecoveryCode, randomBytes, unl
 import { closeVault, openVault, pull, push, saveKeys, vaultKey } from './vault.web';
 
 type SessionState = { status: 'loading' } | { status: 'out' } | { status: 'in'; me: Me };
+/** Gives a token that shows a person is here. See BotCheck.tsx. */
+type Check = () => Promise<string | undefined>;
+
+/** Tries without a token first, because signing in needs one only after a few wrong passwords. */
+async function ifAsked<T>(check: Check, f: (token?: string) => Promise<T>): Promise<T> {
+  try {
+    return await f();
+  } catch (e) {
+    if (!(e instanceof ApiError) || e.code !== 'bot_check') throw e;
+    return f(await check());
+  }
+}
+
 type SessionApi = {
   session: SessionState;
   /** Makes an anonymous account. */
-  enterAsGuest: () => Promise<void>;
+  enterAsGuest: (check: Check) => Promise<void>;
   /** Makes a profile. A guest keeps the account and its bottles. Returns the recovery code: show it once. */
-  signUp: (username: string, name: string, password: string) => Promise<string>;
-  signIn: (username: string, password: string) => Promise<void>;
+  signUp: (username: string, name: string, password: string, check: Check) => Promise<string>;
+  signIn: (username: string, password: string, check: Check) => Promise<void>;
   /** Sets a new password with the recovery code, and signs in. */
-  recover: (username: string, code: string, password: string) => Promise<void>;
+  recover: (username: string, code: string, password: string, check: Check) => Promise<void>;
   changePassword: (old: string, password: string) => Promise<void>;
   /** Replaces the recovery code. Returns the new one: show it once. */
   newCode: (password: string) => Promise<string>;
@@ -78,8 +91,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     resetNotebookSession();
   }, []);
 
-  const enterAsGuest = useCallback(async () => {
-    const { new_user } = await api.guest();
+  const enterAsGuest = useCallback(async (check: Check) => {
+    const { new_user } = await api.guest(await check());
     if (new_user) {
       await forget(); // what an earlier account left in this browser
       tellOtherTabs();
@@ -88,7 +101,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [forget, setMe]);
 
   const signUp = useCallback(
-    async (username: string, name: string, password: string) => {
+    async (username: string, name: string, password: string, check: Check) => {
       const guest = session.status === 'in';
       const vault = randomBytes(32);
       const code = newRecoveryCode();
@@ -99,6 +112,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         ...(await newSecrets(password, vault)),
         recovery_key: recovery.auth,
         vault_by_recovery: lock(vault, recovery.wrap),
+        bot_token: guest ? undefined : await check(), // a guest was checked already
       });
       if (!guest) await forget();
       await openVault(vault);
@@ -131,10 +145,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   );
 
   const signIn = useCallback(
-    async (username: string, password: string) => {
+    async (username: string, password: string, check: Check) => {
       const { salt } = await api.salt(username);
       const { auth, wrap } = await fromPassword(password, fromBase64(salt));
-      const { vault_by_password } = await api.login(username, auth);
+      const { vault_by_password } = await ifAsked(check, (token) => api.login(username, auth, token));
       const vault = unlock(vault_by_password, wrap);
       if (!vault) throw new Error('the password opened the account, but not the letters');
       await moveIn(vault);
@@ -143,9 +157,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   );
 
   const recover = useCallback(
-    async (username: string, code: string, password: string) => {
+    async (username: string, code: string, password: string, check: Check) => {
       const { auth, wrap } = fromRecoveryCode(code);
-      const { vault_by_recovery } = await api.startRecovery(username, auth);
+      const { vault_by_recovery } = await ifAsked(check, (token) => api.startRecovery(username, auth, token));
       const vault = unlock(vault_by_recovery, wrap);
       if (!vault) throw new Error('the code opened the account, but not the letters');
       await api.recover({ username, recovery_key: auth, ...(await newSecrets(password, vault)) });

@@ -3,6 +3,7 @@ import { ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native'
 import { router } from 'expo-router';
 import { ApiError } from '../../lib/api';
 import { useSession } from '../../lib/session.web';
+import { BotCheckError, useBotCheck } from '../../components/BotCheck';
 import { Check } from '../../components/Form';
 import { Bob, BottleArt, Sea, sea } from '../../components/Sea';
 import { Body, Card, Hand, PillButton } from '../../components/ui';
@@ -15,14 +16,15 @@ export default function Welcome() {
   const [adult, setAdult] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const bots = useBotCheck(adult); // nothing loads from Cloudflare before someone wants to come in
 
   const enter = async () => {
     setBusy(true);
     setError('');
     try {
-      await enterAsGuest();
+      await enterAsGuest(bots.check);
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'something went wrong. try again?');
+      setError(e instanceof ApiError || e instanceof BotCheckError ? e.message : 'something went wrong. try again?');
       setBusy(false);
     }
   };
@@ -56,6 +58,7 @@ export default function Welcome() {
           <Check on={adult} onChange={setAdult} label="i'm 18 or older" />
           <PillButton kind="soft" label={busy ? 'opening…' : 'go in as a guest'} onPress={enter} disabled={!adult || busy} />
           {!!error && <Body style={{ color: colors.wax }}>{error}</Body>}
+          {bots.view}
         </Card>
       </View>
     </ScrollView>

@@ -14,6 +14,7 @@ import (
 	"github.com/pradyotr/qpid/server/internal/admin"
 	"github.com/pradyotr/qpid/server/internal/api"
 	"github.com/pradyotr/qpid/server/internal/auth"
+	"github.com/pradyotr/qpid/server/internal/botcheck"
 	"github.com/pradyotr/qpid/server/internal/config"
 	"github.com/pradyotr/qpid/server/internal/db"
 	"github.com/pradyotr/qpid/server/internal/hashing"
@@ -97,6 +98,7 @@ func run() error {
 			Admin:         &admin.Admin{DB: pool, Live: hub, Limiter: limiter, Password: cfg.AdminPassword},
 			TrustProxy:    cfg.TrustProxy,
 			OpenAuth:      cfg.Auth == "open",
+			Bots:          botcheck.New(cfg.TurnstileKey, cfg.TurnstileSecret),
 			SecureCookies: !cfg.Lab,
 		}).Routes(),
 		ReadHeaderTimeout: 5 * time.Second,
