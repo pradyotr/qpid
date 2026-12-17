@@ -1,6 +1,6 @@
 // Only for the website. Where people can leave a tip: set when it is built (web/Dockerfile), hidden without it.
 import { useMemo, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Path, Rect } from 'react-native-svg';
 import qrcode from 'qrcode-generator';
 import { colors, fonts, radius } from '../theme';
@@ -15,7 +15,26 @@ const upi = /^[\w.-]{2,}@[a-z][a-z0-9]+$/i.test(UPI_ID) && !!UPI_NAME;
 const world = WORLD.startsWith('https://');
 
 // No amount: people choose it, and apps trust a request without one more.
-const UPI_LINK = `upi://pay?pa=${encodeURIComponent(UPI_ID).replace('%40', '@')}&pn=${encodeURIComponent(UPI_NAME)}&tn=${encodeURIComponent('tip for qpid')}&cu=INR`;
+const PAY = `pay?pa=${encodeURIComponent(UPI_ID).replace('%40', '@')}&pn=${encodeURIComponent(UPI_NAME)}&tn=${encodeURIComponent('tip for qpid')}&cu=INR`;
+const UPI_LINK = `upi://${PAY}`;
+
+// A plain upi:// link lets the phone choose the app, and an iPhone doesn't ask: it may open WhatsApp.
+// So people pick their app, and we open that one. The iPhone links are not published by the apps
+// (except Google Pay's), so test them on a phone after changing them.
+const APPS = [
+  { name: 'BHIM', ios: 'bhim://upi/', android: 'in.org.npci.upiapp' },
+  { name: 'Google Pay', ios: 'gpay://upi/', android: 'com.google.android.apps.nbu.paisa.user' },
+  { name: 'PhonePe', ios: 'phonepe://', android: 'com.phonepe.app' },
+  { name: 'Paytm', ios: 'paytmmp://', android: 'net.one97.paytm' },
+];
+const ANDROID = /Android/i.test(navigator.userAgent);
+
+/** Opens one app. On Android, without `app`, the phone shows its own list. */
+function openApp(app?: (typeof APPS)[number]) {
+  if (!ANDROID) return window.location.assign(app!.ios + PAY);
+  const back = encodeURIComponent(window.location.href); // when the app is not installed, stay here
+  window.location.assign(`intent://${PAY}#Intent;scheme=upi;${app ? `package=${app.android};` : ''}S.browser_fallback_url=${back};end`);
+}
 
 export function Tips() {
   if (!upi && !world) return null;
@@ -36,6 +55,7 @@ export function Tips() {
 
 function Upi() {
   const [copied, setCopied] = useState(false);
+  const [choosing, setChoosing] = useState(false);
   const phone = /Android|iPhone|iPad/i.test(navigator.userAgent);
   const copy = () =>
     navigator.clipboard.writeText(UPI_ID).then(
@@ -47,10 +67,18 @@ function Upi() {
     return (
       <View style={{ gap: 14 }}>
         <View style={styles.buttons}>
-          <PillButton label="open UPI app" onPress={() => window.location.assign(UPI_LINK)} style={styles.half} />
+          <PillButton label="open UPI app" onPress={() => setChoosing(!choosing)} style={styles.half} />
           <PillButton kind="soft" label={copied ? 'copied ✓' : 'copy UPI ID'} onPress={copy} style={styles.half} />
         </View>
-        <Text style={styles.small}>app didn't open? copy the ID and pay to it there.</Text>
+        {choosing && (
+          <View style={styles.apps}>
+            {APPS.map((a) => (
+              <AppButton key={a.name} name={a.name} onPress={() => openApp(a)} />
+            ))}
+            {ANDROID && <AppButton name="another app" onPress={() => openApp()} />}
+          </View>
+        )}
+        <Text style={styles.small}>{choosing ? "didn't open? copy the ID and pay to it in your app." : 'or scan this from another phone'}</Text>
         <View style={[styles.qr, { alignSelf: 'center' }]}>
           <Qr text={UPI_LINK} size={176} />
         </View>
@@ -67,6 +95,14 @@ function Upi() {
         <PillButton kind="soft" label={copied ? 'copied ✓' : 'copy UPI ID'} onPress={copy} style={styles.one} />
       </View>
     </View>
+  );
+}
+
+function AppButton({ name, onPress }: { name: string; onPress: () => void }) {
+  return (
+    <Pressable role="button" onPress={onPress} style={({ pressed }) => [styles.app, pressed && { backgroundColor: colors.blush }]}>
+      <Text style={styles.appText}>{name}</Text>
+    </Pressable>
   );
 }
 
@@ -105,5 +141,8 @@ const styles = StyleSheet.create({
   buttons: { flexDirection: 'row', gap: 10 },
   one: { paddingVertical: 12 },
   half: { flex: 1, paddingVertical: 12, paddingHorizontal: 8 },
+  apps: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  app: { flexGrow: 1, flexBasis: '45%', alignItems: 'center', paddingVertical: 12, borderRadius: radius.pill, borderWidth: 1.5, borderColor: colors.blush, backgroundColor: colors.paper },
+  appText: { fontFamily: fonts.uiBold, fontSize: 15, color: colors.ink },
   small: { fontFamily: fonts.ui, fontSize: 13, lineHeight: 18, color: '#6F6058', textAlign: 'center' },
 });
