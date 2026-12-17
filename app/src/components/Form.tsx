@@ -15,15 +15,6 @@ export function Field({ label, hint, style, ...input }: TextInputProps & { label
   );
 }
 
-export function Check({ on, onChange, label }: { on: boolean; onChange: (on: boolean) => void; label: string }) {
-  return (
-    <Pressable role="checkbox" aria-checked={on} onPress={() => onChange(!on)} style={styles.check}>
-      <View style={[styles.box, on && styles.boxOn]}>{on && <Text style={styles.tick}>✓</Text>}</View>
-      <Body>{label}</Body>
-    </Pressable>
-  );
-}
-
 /** Text that does something. */
 export function Link({ label, onPress, color = colors.ink }: { label: string; onPress: () => void; color?: string }) {
   return (
@@ -86,10 +77,6 @@ const styles = StyleSheet.create({
   },
   code: { fontFamily: 'ui-monospace, Menlo, Consolas, monospace', fontSize: 20, lineHeight: 32, color: colors.ink, textAlign: 'center', letterSpacing: 1 },
   link: { fontFamily: fonts.uiBold, fontSize: 15, textDecorationLine: 'underline' },
-  check: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 4, alignSelf: 'flex-start' },
-  box: { width: 26, height: 26, borderRadius: 8, borderWidth: 2, borderColor: colors.ink, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.paper },
-  boxOn: { backgroundColor: colors.ink },
-  tick: { fontFamily: fonts.uiBold, fontSize: 15, color: colors.paper },
   avatar: { backgroundColor: colors.blush, alignItems: 'center', justifyContent: 'center' },
   // Caveat leans right past its own box: padding on both sides keeps it centred and whole.
   letter: { fontFamily: fonts.handBold, color: colors.wax, paddingHorizontal: 5, textAlign: 'center' },

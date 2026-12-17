@@ -106,7 +106,8 @@ export function useBotCheck(early: boolean, style?: StyleProp<ViewStyle>) {
   }, []);
 
   const view = (
-    <View style={[{ gap: 6 }, style]}>
+    // Takes no room until there is something to show.
+    <View style={[{ gap: 6 }, !on && { position: 'absolute' }, style]}>
       {asking && <Text style={note}>one more thing: show us that you're a person</Text>}
       <View ref={box} />
       {on && !asking && <Text style={note}>protected by Cloudflare Turnstile</Text>}

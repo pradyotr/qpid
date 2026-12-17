@@ -29,7 +29,6 @@ var (
 	ErrBadLogin    = errors.New("that username and password don't go together")
 	ErrBadRecovery = errors.New("that recovery code doesn't open this account")
 	ErrBadKeys     = errors.New("the sign-in keys are not valid")
-	ErrAdultsOnly  = errors.New("qpid is for people who are 18 or older")
 )
 
 // Secrets is what the browser makes from a password.
@@ -50,7 +49,6 @@ type NewProfile struct {
 	DisplayName     string `json:"display_name"`
 	RecoveryKey     []byte `json:"recovery_key"`
 	VaultByRecovery []byte `json:"vault_by_recovery"`
-	Adult           bool   `json:"adult"`
 	Platform        string `json:"platform"`
 }
 
@@ -72,16 +70,13 @@ func (s *Service) allow(ctx context.Context, key string, n int, window time.Dura
 }
 
 // Guest makes an anonymous account. It can only send bottles.
-func (s *Service) Guest(ctx context.Context, adult bool, platform, ip string) (Session, error) {
-	if !adult {
-		return Session{}, ErrAdultsOnly
-	}
+func (s *Service) Guest(ctx context.Context, platform, ip string) (Session, error) {
 	if err := s.allow(ctx, "new:ip:"+ip, newPerIP, time.Hour); err != nil {
 		return Session{}, err
 	}
 	out := Session{NewUser: true}
 	err := pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
-		if err := tx.QueryRow(ctx, "INSERT INTO users (adult_at) VALUES (now()) RETURNING id::text").Scan(&out.UserID); err != nil {
+		if err := tx.QueryRow(ctx, "INSERT INTO users DEFAULT VALUES RETURNING id::text").Scan(&out.UserID); err != nil {
 			return err
 		}
 		return openSession(ctx, tx, &out, platform)
@@ -92,9 +87,6 @@ func (s *Service) Guest(ctx context.Context, adult bool, platform, ip string) (S
 // SignUp makes an account with a profile. If userID is not empty, that account (a guest, or
 // someone who signed in by phone) gets the profile, and so keeps its bottles.
 func (s *Service) SignUp(ctx context.Context, userID string, in NewProfile, ip string) (Session, error) {
-	if !in.Adult {
-		return Session{}, ErrAdultsOnly
-	}
 	if !in.valid() || len(in.RecoveryKey) != keyLen || len(in.VaultByRecovery) != vaultLen {
 		return Session{}, ErrBadKeys
 	}
@@ -111,9 +103,6 @@ func (s *Service) SignUp(ctx context.Context, userID string, in NewProfile, ip s
 			if err := tx.QueryRow(ctx, "INSERT INTO users DEFAULT VALUES RETURNING id::text").Scan(&out.UserID); err != nil {
 				return err
 			}
-		}
-		if _, err := tx.Exec(ctx, "UPDATE users SET adult_at = coalesce(adult_at, now()) WHERE id = $1", out.UserID); err != nil {
-			return err
 		}
 		if err := account.Create(ctx, tx, out.UserID, username, in.DisplayName); err != nil {
 			return err

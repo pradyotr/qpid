@@ -4,7 +4,7 @@ import { View } from 'react-native';
 import { router } from 'expo-router';
 import { api, ApiError } from '../lib/api';
 import { useMe, useSession } from '../lib/session.web';
-import { Check, Field, FormPage, Link, RecoveryCode } from '../components/Form';
+import { Field, FormPage, Link, RecoveryCode } from '../components/Form';
 import { BotCheckError, useBotCheck } from '../components/BotCheck';
 import { Body, Hand, PillButton } from '../components/ui';
 import { colors } from '../theme';
@@ -17,14 +17,13 @@ export default function Join() {
   const [name, setName] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [adult, setAdult] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [code, setCode] = useState('');
 
   const guest = !!me && !me.profile;
   const bots = useBotCheck(!guest);
-  const ready = name.trim() && username.trim().length >= 3 && password.length >= 10 && (adult || guest);
+  const ready = name.trim() && username.trim().length >= 3 && password.length >= 10;
 
   const go = async () => {
     if (!ready || busy) return;
@@ -66,7 +65,6 @@ export default function Join() {
       <Field label="your name" value={name} onChangeText={setName} maxLength={40} autoCapitalize="words" autoComplete="name" hint="use the name your friends know" />
       <Field label="username" value={username} onChangeText={(t) => setUsername(t.toLowerCase().replace(/[^a-z0-9._]/g, ''))} maxLength={24} autoComplete="username" hint="letters, numbers, dots and underscores. you can't change it later" />
       <Field label="password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="new-password" hint="at least 10 characters. it also locks your letters" onSubmitEditing={go} />
-      {!guest && <Check on={adult} onChange={setAdult} label="i'm 18 or older" />}
       <PillButton label={busy ? 'making your profile…' : 'make my profile'} onPress={go} disabled={!ready || busy} />
       {!!error && <Body style={{ color: colors.wax }}>{error}</Body>}
       {bots.view}

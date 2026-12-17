@@ -4,7 +4,6 @@ import { router } from 'expo-router';
 import { ApiError } from '../../lib/api';
 import { useSession } from '../../lib/session.web';
 import { BotCheckError, useBotCheck } from '../../components/BotCheck';
-import { Check } from '../../components/Form';
 import { Bob, BottleArt, Sea, sea } from '../../components/Sea';
 import { Body, Card, Hand, PillButton } from '../../components/ui';
 import { colors } from '../../theme';
@@ -13,10 +12,9 @@ import { colors } from '../../theme';
 export default function Welcome() {
   const { enterAsGuest } = useSession();
   const { width, height } = useWindowDimensions();
-  const [adult, setAdult] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const bots = useBotCheck(adult); // nothing loads from Cloudflare before someone wants to come in
+  const bots = useBotCheck(false); // nothing loads from Cloudflare before someone wants to come in
 
   const enter = async () => {
     setBusy(true);
@@ -55,8 +53,7 @@ export default function Welcome() {
         <Card style={wide ? { gap: 10, flex: 1 } : { gap: 10 }}>
           <Hand size={28}>or write to a stranger</Hand>
           <Body>put a letter in a bottle, and the sea gives it to one random person. no account, and no names.</Body>
-          <Check on={adult} onChange={setAdult} label="i'm 18 or older" />
-          <PillButton kind="soft" label={busy ? 'opening…' : 'go in as a guest'} onPress={enter} disabled={!adult || busy} />
+          <PillButton kind="soft" label={busy ? 'opening…' : 'go in as a guest'} onPress={enter} disabled={busy} />
           {!!error && <Body style={{ color: colors.wax }}>{error}</Body>}
           {bots.view}
         </Card>

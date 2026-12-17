@@ -387,7 +387,6 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 		auth.ErrBadLogin:            {http.StatusUnauthorized, "bad_login"},
 		auth.ErrBadRecovery:         {http.StatusUnauthorized, "bad_recovery"},
 		auth.ErrBadKeys:             {http.StatusBadRequest, "bad_keys"},
-		auth.ErrAdultsOnly:          {http.StatusForbidden, "adults_only"},
 		account.ErrNoProfile:        {http.StatusConflict, "no_profile"},
 		account.ErrHasProfile:       {http.StatusConflict, "has_profile"},
 		account.ErrUsernameTaken:    {http.StatusConflict, "username_taken"},

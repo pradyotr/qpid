@@ -79,7 +79,7 @@ func TestSearchRespectsVisibilityAndBlocks(t *testing.T) {
 	}
 
 	g := c.another()
-	g.do(200, "POST", "/v1/auth/guest", obj{"adult": true, "platform": "web"})
+	g.do(200, "POST", "/v1/auth/guest", obj{"platform": "web"})
 	g.code(409, "no_profile", "GET", "/v1/profiles?q=priya", nil)
 }
 

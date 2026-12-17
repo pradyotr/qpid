@@ -110,11 +110,11 @@ export type ServerMatch = { id: string; person_ref: string; matched_at: string; 
 export type ServerNotification = { id: number; kind: 'match' | 'bottle' | 'notebook'; ref: string | null; created_at: string; read: boolean };
 
 export const api = {
-  /** An anonymous account, for the website, or the account that this browser already has. The session comes as a cookie. Ask for the age first. */
-  guest: (bot_token?: string) => call<{ user_id: string; new_user: boolean }>('POST', '/v1/auth/guest', { adult: true, platform: 'web', bot_token }),
+  /** An anonymous account, for the website, or the account that this browser already has. The session comes as a cookie. */
+  guest: (bot_token?: string) => call<{ user_id: string; new_user: boolean }>('POST', '/v1/auth/guest', { platform: 'web', bot_token }),
   // Accounts with a password, for the website. secrets.web.ts makes the keys: the password is never sent.
   signUp: (x: Secrets & { username: string; display_name: string; recovery_key: string; vault_by_recovery: string; bot_token?: string }) =>
-    call<{ user_id: string }>('POST', '/v1/auth/signup', { ...x, adult: true, platform: 'web' }),
+    call<{ user_id: string }>('POST', '/v1/auth/signup', { ...x, platform: 'web' }),
   salt: (username: string) => call<{ salt: string }>('POST', '/v1/auth/salt', { username }),
   /** After a few wrong passwords this fails with `bot_check`: then it needs a token from BotCheck.tsx. */
   login: (username: string, authKey: string, bot_token?: string) =>

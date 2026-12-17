@@ -113,7 +113,7 @@ func (c *client) code(status int, code, method, path string, body any) {
 func k(b byte, n int) []byte { return bytes.Repeat([]byte{b}, n) }
 
 func signUp(username string, password byte) obj {
-	return obj{"username": username, "display_name": "Priya", "adult": true, "platform": "web",
+	return obj{"username": username, "display_name": "Priya", "platform": "web",
 		"salt": k(password, 16), "auth_key": k(password, 32), "vault_by_password": k(password, 72),
 		"recovery_key": k(200, 32), "vault_by_recovery": k(201, 72)}
 }
@@ -128,8 +128,7 @@ func wish(ref, phone string) obj { return obj{"person_ref": ref, "phones": []str
 
 func TestGuestBecomesProfile(t *testing.T) {
 	c := setup(t)
-	c.code(403, "adults_only", "POST", "/v1/auth/guest", obj{"platform": "web"})
-	g := c.do(200, "POST", "/v1/auth/guest", obj{"adult": true, "platform": "web"})
+	g := c.do(200, "POST", "/v1/auth/guest", obj{"platform": "web"})
 	if g["token"] != nil || c.cookie == nil || !c.cookie.HttpOnly || !c.cookie.Secure {
 		t.Fatalf("a browser must get the token only as a safe cookie: %v %+v", g, c.cookie)
 	}
@@ -158,7 +157,7 @@ func TestGuestBecomesProfile(t *testing.T) {
 // All tabs of a browser share one cookie, so a second "go in as a guest" must not make a second guest.
 func TestOneGuestPerBrowser(t *testing.T) {
 	c := setup(t)
-	guest := obj{"adult": true, "platform": "web"}
+	guest := obj{"platform": "web"}
 	first := c.do(200, "POST", "/v1/auth/guest", guest)
 	again := c.do(200, "POST", "/v1/auth/guest", guest)
 	if first["new_user"] != true || again["new_user"] != false || first["user_id"] != again["user_id"] {
@@ -185,7 +184,7 @@ func TestBotCheck(t *testing.T) {
 		t.Fatalf("mode: %v", m)
 	}
 	with := func(in obj, token string) obj { in["bot_token"] = token; return in }
-	guest := func() obj { return obj{"adult": true, "platform": "web"} }
+	guest := func() obj { return obj{"platform": "web"} }
 
 	c.code(403, "bot_check", "POST", "/v1/auth/guest", guest())
 	c.code(403, "bot_check", "POST", "/v1/auth/guest", with(guest(), "bot"))
@@ -291,7 +290,7 @@ func TestLoginRecoverAndChangePassword(t *testing.T) {
 
 func TestEditProfileAndLogout(t *testing.T) {
 	c := setup(t)
-	c.do(200, "POST", "/v1/auth/guest", obj{"adult": true, "platform": "web"})
+	c.do(200, "POST", "/v1/auth/guest", obj{"platform": "web"})
 	c.code(409, "no_profile", "PATCH", "/v1/me", obj{"bio": "hi"})
 	c.do(200, "POST", "/v1/auth/signup", signUp("priya", 1))
 	c.code(400, "bad_visibility", "PATCH", "/v1/me", obj{"visibility": "friends"})
@@ -312,7 +311,7 @@ func TestEditProfileAndLogout(t *testing.T) {
 
 func TestSessionRemembersWhenItWasUsed(t *testing.T) {
 	c := setup(t)
-	c.do(200, "POST", "/v1/auth/guest", obj{"adult": true, "platform": "web"})
+	c.do(200, "POST", "/v1/auth/guest", obj{"platform": "web"})
 	age := func() (hours float64) {
 		t.Helper()
 		if err := c.db.QueryRow(context.Background(), "SELECT extract(epoch FROM now() - last_used_at)::float8 / 3600 FROM sessions").Scan(&hours); err != nil {

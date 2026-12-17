@@ -116,7 +116,6 @@ func (s *Server) leaveGuest(r *http.Request, newUserID string) {
 // cookie: a second guest would replace the first one, and leave the other tabs with a ghost.
 func (s *Server) guest(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Adult    bool   `json:"adult"`
 		Platform string `json:"platform"`
 		BotToken string `json:"bot_token"`
 	}
@@ -131,7 +130,7 @@ func (s *Server) guest(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	sess, err := s.Auth.Guest(r.Context(), in.Adult, in.Platform, s.clientIP(r))
+	sess, err := s.Auth.Guest(r.Context(), in.Platform, s.clientIP(r))
 	if err == nil {
 		s.handOver(w, in.Platform, &sess)
 	}

@@ -19,7 +19,7 @@ func TestLiveBottleReportAndBan(t *testing.T) {
 	srv := httptest.NewServer(a.h)
 	defer srv.Close()
 
-	guest := obj{"adult": true, "platform": "web"}
+	guest := obj{"platform": "web"}
 	pubA, secA, _ := box.GenerateKey(rand.Reader)
 	pubB, secB, _ := box.GenerateKey(rand.Reader)
 	a.do(200, "POST", "/v1/auth/guest", guest)
