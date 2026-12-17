@@ -110,8 +110,8 @@ export type ServerMatch = { id: string; person_ref: string; matched_at: string; 
 export type ServerNotification = { id: number; kind: 'match' | 'bottle' | 'notebook'; ref: string | null; created_at: string; read: boolean };
 
 export const api = {
-  /** An anonymous account, for the website. The session comes as a cookie. Ask for the age first. */
-  guest: () => call<{ user_id: string }>('POST', '/v1/auth/guest', { adult: true, platform: 'web' }),
+  /** An anonymous account, for the website, or the account that this browser already has. The session comes as a cookie. Ask for the age first. */
+  guest: () => call<{ user_id: string; new_user: boolean }>('POST', '/v1/auth/guest', { adult: true, platform: 'web' }),
   // Accounts with a password, for the website. secrets.web.ts makes the keys: the password is never sent.
   signUp: (x: Secrets & { username: string; display_name: string; recovery_key: string; vault_by_recovery: string }) =>
     call<{ user_id: string }>('POST', '/v1/auth/signup', { ...x, adult: true, platform: 'web' }),

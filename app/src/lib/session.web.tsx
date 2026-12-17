@@ -4,7 +4,7 @@ import { api, ApiError, whenSignedOut, type Me } from './api';
 import { fromBase64, toBase64 } from './boxes';
 import { wipeLocal } from './db';
 import { setWishCap } from './limits';
-import { resetNotebookSession } from './notebooks';
+import { resetNotebookSession, syncDone } from './notebooks';
 import { fromPassword, fromRecoveryCode, lock, newRecoveryCode, randomBytes, unlock } from './secrets.web';
 import { closeVault, openVault, pull, push, saveKeys, vaultKey } from './vault.web';
 
@@ -27,6 +27,12 @@ type SessionApi = {
 };
 
 const Ctx = createContext<SessionApi | null>(null);
+
+// All tabs of a browser share the cookie and the storage. When the account changes in one tab, the
+// others still hold the old one in memory, so they start again.
+const tabs = new BroadcastChannel('qpid.account');
+tabs.onmessage = () => window.location.replace('/');
+const tellOtherTabs = () => tabs.postMessage('changed');
 
 async function newSecrets(password: string, vault: Uint8Array) {
   const salt = randomBytes(16);
@@ -73,8 +79,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const enterAsGuest = useCallback(async () => {
-    await api.guest();
-    await forget(); // what an earlier account left in this browser
+    const { new_user } = await api.guest();
+    if (new_user) {
+      await forget(); // what an earlier account left in this browser
+      tellOtherTabs();
+    }
     setMe(await api.me());
   }, [forget, setMe]);
 
@@ -103,6 +112,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           await new Promise((r) => setTimeout(r, 1000 * (i + 1)));
         }
       }
+      tellOtherTabs();
       return code;
     },
     [session.status, forget],
@@ -114,6 +124,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       await forget();
       await openVault(vault);
       await pull(); // before anything else, because it brings the notebook keys
+      tellOtherTabs();
       setMe(await api.me());
     },
     [forget, setMe],
@@ -165,8 +176,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   );
 
   const signOut = useCallback(async () => {
+    setSession({ status: 'out' }); // closes the live connection, so that no new sync starts
+    await syncDone(); // a sync that still runs would make new keys after we delete them
     await forget();
-    setSession({ status: 'out' });
+    tellOtherTabs();
   }, [forget]);
 
   // Send what an earlier visit could not send.

@@ -1,8 +1,10 @@
 package api
 
 import (
+	"log/slog"
 	"net/http"
 
+	"github.com/pradyotr/qpid/server/internal/account"
 	"github.com/pradyotr/qpid/server/internal/auth"
 )
 
@@ -41,12 +43,38 @@ func (s *Server) handOver(w http.ResponseWriter, platform string, sess *auth.Ses
 	}
 }
 
+// leaveGuest is called when a browser signs in to an account. If it was a guest until now, nobody
+// can ever open that guest again, so the guest must not get or hold bottles.
+func (s *Server) leaveGuest(r *http.Request, newUserID string) {
+	old := sessionToken(r)
+	if old == "" {
+		return
+	}
+	userID, err := s.Auth.Authenticate(r.Context(), old)
+	if err != nil || userID == newUserID {
+		return
+	}
+	s.Auth.Logout(r.Context(), old) //nolint:errcheck // the new session replaces it
+	if level, err := account.LevelOf(r.Context(), s.DB, userID); err != nil || level != account.Guest {
+		return
+	}
+	if err := s.Notebooks.Leave(r.Context(), userID); err != nil {
+		slog.Error("leave guest", "err", err)
+	}
+}
+
+// guest returns the account that this browser already has, if any. All tabs of a browser share one
+// cookie: a second guest would replace the first one, and leave the other tabs with a ghost.
 func (s *Server) guest(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Adult    bool   `json:"adult"`
 		Platform string `json:"platform"`
 	}
 	if !readJSON(w, r, &in) {
+		return
+	}
+	if userID, err := s.Auth.Authenticate(r.Context(), sessionToken(r)); err == nil {
+		writeJSON(w, http.StatusOK, auth.Session{UserID: userID})
 		return
 	}
 	sess, err := s.Auth.Guest(r.Context(), in.Adult, in.Platform, s.clientIP(r))
@@ -105,6 +133,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := s.Auth.Login(r.Context(), in.Username, in.AuthKey, in.Platform, s.clientIP(r))
 	if err == nil {
+		s.leaveGuest(r, out.UserID)
 		s.handOver(w, in.Platform, &out.Session)
 	}
 	s.reply(w, out, err)
@@ -134,6 +163,7 @@ func (s *Server) recoverAccount(w http.ResponseWriter, r *http.Request) {
 	}
 	sess, err := s.Auth.Recover(r.Context(), in.Username, in.RecoveryKey, in.Secrets, in.Platform, s.clientIP(r))
 	if err == nil {
+		s.leaveGuest(r, sess.UserID)
 		s.handOver(w, in.Platform, &sess)
 	}
 	s.reply(w, sess, err)

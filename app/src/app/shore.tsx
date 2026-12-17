@@ -56,7 +56,8 @@ export default function Shore() {
   const fresh = bottles?.filter(isUnread).length ?? 0;
   const empty = bottles?.length === 0;
   const horizon = height * 0.3;
-  const seaHeight = height * (empty ? 0.8 : 0.62);
+  const short = height < 560; // a phone on its side, or a small window: leave room for the list
+  const seaHeight = height * (empty ? (short ? 1 : 0.8) : short ? 0.42 : 0.62);
   const open = bottles ? openBottle(bottles) : undefined;
 
   // One bottle at a time: an open one must drift away before the next.
@@ -74,7 +75,7 @@ export default function Shore() {
         <Bob style={{ position: 'absolute', right: '9%', top: horizon + 6 }} tilt={18} delay={600}>
           <BottleArt size={30} />
         </Bob>
-        {empty && <UnderWater top={horizon + (seaHeight - horizon) * 0.27} water={seaHeight - horizon} />}
+        {empty && <UnderWater short={short} top={horizon + (seaHeight - horizon) * 0.27} water={seaHeight - horizon} />}
       </Sea>
       <SafeAreaView edges={['top']} style={styles.top} pointerEvents="box-none">
         {/* For a guest the shore is the home page. */}
@@ -109,7 +110,7 @@ export default function Shore() {
         renderItem={({ item }) => <BottleRow bottle={item} onPress={() => router.push(`/notebook/${item.id}`)} />}
       />
 
-      <View style={styles.fab} pointerEvents="box-none">
+      <View style={[styles.fab, short && { bottom: 12 }]} pointerEvents="box-none">
         <PillButton label={open ? '🍾  open your bottle' : draft ? '🍾  finish your bottle' : '🍾  throw a new bottle'} onPress={go} style={{ paddingHorizontal: 34 }} />
       </View>
     </View>
@@ -117,7 +118,7 @@ export default function Shore() {
 }
 
 /** The words for an empty shore, under the water: they sway a little, and bubbles rise past them. */
-function UnderWater({ top, water }: { top: number; water: number }) {
+function UnderWater({ top, water, short }: { top: number; water: number; short: boolean }) {
   const sway = useSharedValue(0);
   useEffect(() => {
     sway.value = withRepeat(withTiming(1, { duration: 3400, easing: Easing.inOut(Easing.sin) }), -1, true);
@@ -132,7 +133,7 @@ function UnderWater({ top, water }: { top: number; water: number }) {
           throw it in, and the sea gives it to one random person, anywhere in the world. if they write back, the same bottle
           returns to you.
         </Text>
-        <Text style={[styles.underBody, { marginTop: 12 }]}>no names. not yours, not theirs.</Text>
+        {!short && <Text style={[styles.underBody, { marginTop: 12 }]}>no names. not yours, not theirs.</Text>}
       </Animated.View>
       {BUBBLES.map(([x, y, r, delay], i) => (
         <Bubble key={i} left={`${x * 100}%`} top={top - water * 0.27 + water * y} size={r} delay={delay} />

@@ -28,6 +28,8 @@ The website ships before the store app. It uses the same Expo code (react-native
 - **Levels** (`server/internal/account`): guest = bottles only. Profile (username + password) = 1 wish, 7 days.
   Verified (email on the website, phone in the app) = 3 wishes, 30 days. Email is never required.
 - A guest is an anonymous account. Making a profile upgrades the same account, so its bottles stay.
+- **One account per browser:** all tabs (and all incognito windows together) share one cookie and storage. `POST /v1/auth/guest` returns the
+  account that is already there, and `session.web.tsx` restarts the other tabs when the account changes. Never leave an account online that no tab can open.
 - **One password** signs in and opens the letters. It never reaches the server: the browser makes a sign-in key and a
   vault key box from it (`0004_accounts.sql`). Losing both the password and the recovery code loses the letters for good.
 - A browser gets its session as an HttpOnly cookie (`platform: "web"`). The apps use a bearer token.

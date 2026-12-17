@@ -2,7 +2,7 @@
 // The secret keys stay in this phone's Keychain or Keystore. The server gets only the
 // public keys and passes on boxes that it can't open.
 import * as Crypto from 'expo-crypto';
-import { getKept, keep, unkeep } from './keep';
+import { alone, getKept, keep, unkeep } from './keep';
 import nacl from 'tweetnacl';
 
 /** Bottles and matches use different keys, so a match can't recognise you in a bottle. */
@@ -18,11 +18,14 @@ const cache = new Map<Purpose, nacl.BoxKeyPair>();
 export async function myKeys(p: Purpose): Promise<nacl.BoxKeyPair> {
   let pair = cache.get(p);
   if (!pair) {
-    const saved = await getKept(keyName(p));
-    pair = saved ? nacl.box.keyPair.fromSecretKey(fromBase64(saved)) : nacl.box.keyPair();
-    if (!saved) {
-      await keep(keyName(p), toBase64(pair.secretKey));
-    }
+    // Two tabs that start together must not each make a pair: only one could be kept.
+    pair = await alone(keyName(p), async () => {
+      const saved = await getKept(keyName(p));
+      if (saved) return nacl.box.keyPair.fromSecretKey(fromBase64(saved));
+      const fresh = nacl.box.keyPair();
+      await keep(keyName(p), toBase64(fresh.secretKey));
+      return fresh;
+    });
     cache.set(p, pair);
   }
   return pair;

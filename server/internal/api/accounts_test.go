@@ -152,6 +152,26 @@ func TestGuestBecomesProfile(t *testing.T) {
 	old.do(401, "GET", "/v1/me", nil)
 }
 
+// All tabs of a browser share one cookie, so a second "go in as a guest" must not make a second guest.
+func TestOneGuestPerBrowser(t *testing.T) {
+	c := setup(t)
+	guest := obj{"adult": true, "platform": "web"}
+	first := c.do(200, "POST", "/v1/auth/guest", guest)
+	again := c.do(200, "POST", "/v1/auth/guest", guest)
+	if first["new_user"] != true || again["new_user"] != false || first["user_id"] != again["user_id"] {
+		t.Fatalf("got %v, then %v", first, again)
+	}
+	c.do(204, "PUT", "/v1/keys", obj{"bottle": k(1, 32), "match": k(2, 32)})
+
+	// The browser signs in to a profile. Nobody can open the guest any more, so no bottle may go there.
+	c.another().do(200, "POST", "/v1/auth/signup", signUp("priya", 1))
+	c.do(200, "POST", "/v1/auth/login", login("priya", 1))
+	other := c.another()
+	other.do(200, "POST", "/v1/auth/guest", guest)
+	other.do(204, "PUT", "/v1/keys", obj{"bottle": k(3, 32), "match": k(4, 32)})
+	other.code(409, "empty_sea", "POST", "/v1/bottles", nil)
+}
+
 func TestLevelsLimitWishes(t *testing.T) {
 	c := setup(t)
 	c.do(200, "POST", "/v1/auth/signup", signUp("priya", 1))

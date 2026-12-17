@@ -59,6 +59,9 @@ export function syncNotebooks(): Promise<void> {
   return running;
 }
 
+/** Waits for a sync that is running now. */
+export const syncDone = () => (running ?? Promise.resolve()).catch(() => {});
+
 /** Like syncNotebooks, but never joins a run that started before this call: that run may have missed the news. */
 export async function syncAgain(): Promise<void> {
   if (running) await running.catch(() => {});

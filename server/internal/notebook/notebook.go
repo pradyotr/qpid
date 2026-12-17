@@ -502,6 +502,25 @@ func (s *Service) close(ctx context.Context, userID, id string) error {
 	return err
 }
 
+// Leave takes a person away from the sea for good: no new bottles, and the open one drifts away.
+func (s *Service) Leave(ctx context.Context, userID string) error {
+	if _, err := s.DB.Exec(ctx, "DELETE FROM user_keys WHERE user_id = $1", userID); err != nil {
+		return err
+	}
+	rows, err := s.DB.Query(ctx, `
+		UPDATE notebooks n SET ended_at = now() WHERE (n.user_a = $1 OR n.user_b = $1) AND `+openBottle+`
+		RETURNING n.id::text, CASE WHEN n.user_a = $1 THEN n.user_b ELSE n.user_a END::text`, userID)
+	if err != nil {
+		return err
+	}
+	var id, peer string
+	_, err = pgx.ForEachRow(rows, []any{&id, &peer}, func() error {
+		s.nudge(id, peer)
+		return nil
+	})
+	return err
+}
+
 // Complaint is what someone says about a bottle.
 type Complaint struct {
 	Reason string `json:"reason"`
