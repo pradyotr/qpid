@@ -1,6 +1,6 @@
 // Cloudflare Turnstile, for the website. Most people see nothing. Cloudflare may show a checkbox.
 // Its script loads only where an account is made, or after a few wrong passwords.
-import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentRef } from 'react';
 import { Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { api } from '../lib/api';
 import { fonts } from '../theme';
@@ -64,7 +64,8 @@ export function useBotCheck(early: boolean, style?: StyleProp<ViewStyle>) {
   useEffect(() => {
     if (early) getSiteKey().then((k) => (k ? (setOn(true), loadScript()) : undefined)).catch(() => {});
   }, [early]);
-  useEffect(
+  // A layout effect ends before its elements leave the page, and Turnstile wants to find them.
+  useLayoutEffect(
     () => () => {
       if (widget.current) window.turnstile?.remove(widget.current);
     },

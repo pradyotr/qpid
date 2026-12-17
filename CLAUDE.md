@@ -55,10 +55,16 @@ The website ships before the store app. It uses the same Expo code (react-native
   boxes with it. Closing a report deletes the key. Bottles have no photos: `assemble` drops any that arrive.
 - **Bot check** (`server/internal/botcheck`, `app/src/components/BotCheck.tsx`): Cloudflare Turnstile for a new guest or profile, and at
   sign-in after 3 wrong passwords for a username or 10 from an address. Production needs real keys. If Cloudflare is down, people get in.
-- **Before bottles go public:** something that stops a banned guest from coming back as a new one.
+- **Bans:** `/admin` bans an account, and for a day no new guest can come from the networks it used (`banned_nets`). Profiles still can.
+  Addresses are kept only as keyed hashes, for 30 days.
+- **Email** (`auth/email.go`, `mailer`): a 6-digit code raises a profile to 3 wishes and 30 days. Only a keyed hash of the address is
+  stored, so qpid can't write to people later. In the lab the code is in the server log (`DEV EMAIL`). It can't reset a password.
+- **Pictures from Safari:** it can't make WebP, so `webp.web.ts` does it. Always use `canvasToWebp`, never `toDataURL`, for stickers.
+- **Money:** free, no ads. Planned: tips (`TIP_URL_INDIA`, `TIP_URL_WORLD` build args), style packs, later a subscription. Never sell
+  wishes or "who wrote to you".
 - **Web code:** `*.web.ts(x)` files replace their neighbours. Both must have the same ending, or Metro picks the wrong one.
   Screens in `src/app/*.web.tsx`, `join.tsx` and `login.tsx` are only in builds with `QPID_WEB=1`. Screens take their width from `usePane`. In screens that the website uses, `Alert` comes from `lib/alert`.
-- Order: accounts, live bottles, moderation, guest web UI, profiles, letters, search, sync (all done) → email → launch. Instagram later, by a code in a DM.
+- Order: accounts, live bottles, moderation, guest web UI, profiles, letters, search, sync, bot check, bans, email (all done) → terms and privacy policy, production server → launch. Instagram later, by a code in a DM.
 
 ## Notebooks (decided 2026-12-15)
 - A letter is a list of pages (`Page`: body, strokes, stickers). Positions are divided by the page width.

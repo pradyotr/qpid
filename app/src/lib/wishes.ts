@@ -17,7 +17,7 @@ const MESSAGES: Record<string, string> = {
 };
 
 /** "all 3 of your wishes are in fate's hands" */
-export const allWishesOut = () => (wishCap() === 1 ? "your one wish is already in fate's hands" : `all ${wishCap()} of your wishes are in fate's hands`);
+export const allWishesOut = () => (wishCap() === 1 ? "your one wish is already in fate's hands (verify your email in settings to have 3)" : `all ${wishCap()} of your wishes are in fate's hands`);
 
 /** Sends or refreshes the wish for this person. The note itself never leaves the phone. */
 export async function sendWish(person: Person): Promise<WishOutcome> {

@@ -71,6 +71,9 @@ func (s *Service) allow(ctx context.Context, key string, n int, window time.Dura
 
 // Guest makes an anonymous account. It can only send bottles.
 func (s *Service) Guest(ctx context.Context, platform, ip string) (Session, error) {
+	if err := s.guestsAllowed(ctx, ip); err != nil {
+		return Session{}, err
+	}
 	if err := s.allow(ctx, "new:ip:"+ip, newPerIP, time.Hour); err != nil {
 		return Session{}, err
 	}

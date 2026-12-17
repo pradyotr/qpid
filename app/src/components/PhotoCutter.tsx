@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, PixelRatio, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Alert } from '../lib/alert';
+import { canvasToWebp } from '../lib/webp';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Svg, { ClipPath, Defs, G, Image as SvgImage, Path } from 'react-native-svg';
@@ -315,7 +316,7 @@ async function cutInBrowser(photo: Photo, cut: Cut, edge: number): Promise<strin
   }
   c.clip(shape);
   c.drawImage(img, 0, 0, photo.width, photo.height);
-  return canvas.toDataURL('image/webp', 0.85); // Safari gives a PNG instead, which works too
+  return canvasToWebp(canvas);
 }
 
 /** WebP keeps the see-through edges and is far smaller than PNG. If this fails, the PNG is used. */

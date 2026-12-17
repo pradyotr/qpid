@@ -75,6 +75,16 @@ func (k *Keyring) User(userID string) []byte {
 	return k.sum(k.current, "user:"+userID)
 }
 
+// Net hashes a network address. See auth.Network.
+func (k *Keyring) Net(network string) []byte {
+	return k.sum(k.current, "net:"+network)
+}
+
+// Email hashes a cleaned email address.
+func (k *Keyring) Email(clean string) []byte {
+	return k.sum(k.current, "email:"+clean)
+}
+
 // OTP hashes a one-time code, bound to the phone hash it was sent to.
 func (k *Keyring) OTP(phoneHash []byte, code string) []byte {
 	return k.sum(k.current, "otp:"+hex.EncodeToString(phoneHash)+":"+code)

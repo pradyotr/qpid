@@ -206,7 +206,9 @@ func (a *Admin) changePerson(w http.ResponseWriter, r *http.Request) {
 	case "ban":
 		err = a.Ban(ctx, id)
 	case "unban":
-		_, err = a.DB.Exec(ctx, "UPDATE users SET banned_at = NULL WHERE id = $1", id)
+		if _, err = a.DB.Exec(ctx, "UPDATE users SET banned_at = NULL WHERE id = $1", id); err == nil {
+			_, err = a.DB.Exec(ctx, "DELETE FROM banned_nets WHERE user_id = $1", id)
+		}
 	case "clear":
 		err = a.clear(ctx, id)
 	default:
@@ -367,6 +369,10 @@ func (a *Admin) Ban(ctx context.Context, userID string) error {
 	err := pgx.BeginFunc(ctx, a.DB, func(tx pgx.Tx) error {
 		for _, sql := range []string{
 			"UPDATE users SET banned_at = now() WHERE id = $1",
+			// No new guests from their networks for a day. Others there can still make a profile.
+			`INSERT INTO banned_nets (net_hash, user_id, until)
+				SELECT DISTINCT net_hash, user_id, now() + interval '1 day' FROM sessions WHERE user_id = $1 AND net_hash IS NOT NULL
+				ON CONFLICT (net_hash, user_id) DO UPDATE SET until = EXCLUDED.until`,
 			"DELETE FROM sessions WHERE user_id = $1",
 			"DELETE FROM user_keys WHERE user_id = $1",
 		} {

@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -25,6 +26,9 @@ func (s *Server) live(w http.ResponseWriter, r *http.Request, userID string) {
 		return
 	}
 	defer leave()
+	if err := s.Auth.SeenFrom(r.Context(), userID, s.clientIP(r)); err != nil {
+		slog.Error("seen from", "err", err)
+	}
 
 	rc := http.NewResponseController(w)
 	rc.SetReadDeadline(time.Time{}) //nolint:errcheck // the server's read timeout would end the stream

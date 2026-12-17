@@ -19,7 +19,7 @@ type Level string
 const (
 	Guest    Level = "guest"    // bottles only
 	Profile  Level = "profile"  // has a username and a password
-	Verified Level = "verified" // has also proved a phone number
+	Verified Level = "verified" // has also proved a phone number or an email
 )
 
 // Limits are what a level may do with wishes.
@@ -52,7 +52,8 @@ func LevelOf(ctx context.Context, db DB, userID string) (Level, error) {
 	var l Level
 	err := db.QueryRow(ctx, `
 		SELECT CASE
-			WHEN EXISTS (SELECT 1 FROM identities WHERE user_id = $1 AND revoked_at IS NULL) THEN 'verified'
+			WHEN EXISTS (SELECT 1 FROM identities WHERE user_id = $1 AND revoked_at IS NULL)
+			  OR EXISTS (SELECT 1 FROM emails WHERE user_id = $1) THEN 'verified'
 			WHEN EXISTS (SELECT 1 FROM profiles WHERE user_id = $1) THEN 'profile'
 			ELSE 'guest' END`, userID).Scan(&l)
 	return l, err

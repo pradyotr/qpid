@@ -2,6 +2,7 @@ package api
 
 import (
 	"bufio"
+	"context"
 	"crypto/rand"
 	"net/http"
 	"net/http/httptest"
@@ -26,6 +27,13 @@ func TestLiveBottleReportAndBan(t *testing.T) {
 	a.do(204, "PUT", "/v1/keys", obj{"bottle": pubA[:], "match": k(1, 32)})
 	b.do(200, "POST", "/v1/auth/guest", guest)
 	b.do(204, "PUT", "/v1/keys", obj{"bottle": pubB[:], "match": k(2, 32)})
+
+	// Opening qpid remembers the network. The recorder's address is the one that later guests have.
+	seen := httptest.NewRequest("GET", "/v1/live", nil)
+	seen.AddCookie(a.cookie)
+	gone, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	a.h.ServeHTTP(httptest.NewRecorder(), seen.WithContext(gone))
+	cancel()
 
 	req, _ := http.NewRequest("GET", srv.URL+"/v1/live", nil)
 	req.AddCookie(b.cookie)
@@ -93,6 +101,17 @@ func TestLiveBottleReportAndBan(t *testing.T) {
 	page("POST", "/admin/reports/"+report, "outcome=ban")
 	a.do(401, "GET", "/v1/me", nil)
 	b.do(200, "GET", "/v1/me", nil)
+
+	// a had qpid open, so no new guest can come from the same network today. A profile still can.
+	x := a.another()
+	x.code(403, "guests_paused", "POST", "/v1/auth/guest", guest)
+	x.do(200, "POST", "/v1/auth/signup", signUp("newcomer", 1))
+	var banned string
+	if err := a.db.QueryRow(t.Context(), "SELECT id::text FROM users WHERE banned_at IS NOT NULL").Scan(&banned); err != nil {
+		t.Fatal(err)
+	}
+	page("POST", "/admin/people/"+banned, "do=unban")
+	x.another().do(200, "POST", "/v1/auth/guest", guest)
 	if html := page("GET", "/admin", ""); !strings.Contains(html, "No bottles to review") {
 		t.Fatal("the report is still open")
 	}

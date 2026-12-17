@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -31,6 +32,7 @@ type client struct {
 	t      *testing.T
 	h      http.Handler
 	db     *pgxpool.Pool
+	inbox  *inbox
 	cookie *http.Cookie
 	header map[string]string
 }
@@ -60,19 +62,33 @@ func setupWith(t *testing.T, bots *botcheck.Checker) *client {
 		t.Fatal(err)
 	}
 	l := ratelimit.New(pool)
-	hub := live.New()
+	hub, box := live.New(), &inbox{}
 	s := &Server{
 		Live: hub, Admin: &admin.Admin{DB: pool, Live: hub, Limiter: l, Password: "open sesame"},
-		DB: pool, Auth: &auth.Service{DB: pool, Keys: keys, SMS: auth.LogSMS{}, Limiter: l},
+		DB: pool, Auth: &auth.Service{DB: pool, Keys: keys, SMS: auth.LogSMS{}, Mail: box, Limiter: l},
 		Matching: &matching.Service{DB: pool, Keys: keys, Limiter: l}, Notebooks: &notebook.Service{DB: pool, Keys: keys, Limiter: l, Live: hub},
 		Vault:    &vault.Service{DB: pool, Limiter: l, Live: hub},
 		OpenAuth: true, SecureCookies: true, Bots: bots,
 	}
-	return &client{t: t, h: s.Routes(), db: pool}
+	return &client{t: t, h: s.Routes(), db: pool, inbox: box}
+}
+
+// inbox keeps the last email, or fails.
+type inbox struct {
+	to, code string
+	down     bool
+}
+
+func (i *inbox) Send(_ context.Context, to, subject, text string) error {
+	if i.down {
+		return errors.New("down")
+	}
+	i.to, i.code = to, subject[len(subject)-6:]
+	return nil
 }
 
 // another is a second browser on the same server.
-func (c *client) another() *client { return &client{t: c.t, h: c.h} }
+func (c *client) another() *client { return &client{t: c.t, h: c.h, db: c.db, inbox: c.inbox} }
 
 type obj = map[string]any
 
@@ -206,6 +222,54 @@ func TestBotCheck(t *testing.T) {
 	l.code(401, "bad_login", "POST", "/v1/auth/login", with(login("priya", 2), "person"))
 	l.do(200, "POST", "/v1/auth/login", with(login("priya", 1), "person"))
 	l.do(200, "POST", "/v1/auth/login", login("guesty", 1)) // others are not affected
+}
+
+func TestVerifyEmail(t *testing.T) {
+	c := setup(t)
+	g := c.another()
+	g.do(200, "POST", "/v1/auth/guest", obj{"platform": "web"})
+	g.code(409, "no_profile", "POST", "/v1/me/email/start", obj{"email": "p@x.org"})
+
+	a := c.member("priya", "P")
+	a.do(200, "POST", "/v1/wishes", wish(ref1, "+919800000001"))
+	a.code(400, "bad_email", "POST", "/v1/me/email/start", obj{"email": "nope"})
+	a.code(401, "invalid_code", "POST", "/v1/me/email/verify", obj{"code": "000000"}) // none was sent
+	a.do(204, "POST", "/v1/me/email/start", obj{"email": "Priya.Rao@gmail.com"})
+	if c.inbox.to != "Priya.Rao@gmail.com" {
+		t.Fatalf("sent to %q", c.inbox.to)
+	}
+	a.code(401, "invalid_code", "POST", "/v1/me/email/verify", obj{"code": "x"})
+	m := a.do(200, "POST", "/v1/me/email/verify", obj{"code": " " + c.inbox.code})
+	if m["level"] != "verified" || m["wish_cap"] != 3.0 || m["match_window_days"] != 30.0 {
+		t.Fatalf("me: %v", m)
+	}
+	w := a.do(200, "GET", "/v1/wishes", nil)["wishes"].([]any)[0].(obj)
+	if ends, _ := time.Parse(time.RFC3339, w["expires_at"].(string)); time.Until(ends) < 29*24*time.Hour {
+		t.Fatalf("the wish that was out must last longer too: %v", ends)
+	}
+	var plain int
+	c.db.QueryRow(t.Context(), "SELECT count(*) FROM emails WHERE encode(email_hash, 'escape') ILIKE '%gmail%'").Scan(&plain) //nolint:errcheck
+	if plain != 0 {
+		t.Fatal("the address is in the database")
+	}
+
+	// The same inbox, spelled differently, can't verify a second profile. Only its owner learns that.
+	b := c.member("rahul", "R")
+	b.do(204, "POST", "/v1/me/email/start", obj{"email": "priyarao+2@googlemail.com"})
+	b.code(409, "email_taken", "POST", "/v1/me/email/verify", obj{"code": c.inbox.code})
+	if b.do(200, "GET", "/v1/me", nil)["level"] != "profile" {
+		t.Fatal("b must not be verified")
+	}
+
+	// Five tries for a code, and then even the right one is refused.
+	b.do(204, "POST", "/v1/me/email/start", obj{"email": "r@x.org"})
+	for range 5 {
+		b.code(401, "invalid_code", "POST", "/v1/me/email/verify", obj{"code": "nope"})
+	}
+	b.code(401, "invalid_code", "POST", "/v1/me/email/verify", obj{"code": c.inbox.code})
+
+	c.inbox.down = true
+	b.code(503, "mail_down", "POST", "/v1/me/email/start", obj{"email": "r2@x.org"})
 }
 
 func TestLevelsLimitWishes(t *testing.T) {

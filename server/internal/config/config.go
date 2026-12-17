@@ -19,6 +19,9 @@ type Config struct {
 	SMS             string // QPID_SMS: "log" (lab only) — real providers to come
 	Push            string // QPID_PUSH: "log" or "expo"
 	AdminPassword   string // QPID_ADMIN_PASSWORD: opens /admin. Empty turns that page off
+	Mail            string // QPID_MAIL: "log" (lab only) or "resend"
+	MailFrom        string // QPID_MAIL_FROM: "qpid <hello@your-domain>"
+	ResendKey       string // QPID_RESEND_KEY
 	TurnstileKey    string // QPID_TURNSTILE_SITE_KEY and QPID_TURNSTILE_SECRET: the bot check. Production needs both
 	TurnstileSecret string
 	TrustProxy      bool // QPID_TRUST_PROXY: read the client IP from X-Forwarded-For
@@ -35,6 +38,9 @@ func Load() (Config, error) {
 		SMS:             env("QPID_SMS", "log"),
 		Push:            env("QPID_PUSH", "log"),
 		AdminPassword:   os.Getenv("QPID_ADMIN_PASSWORD"),
+		Mail:            env("QPID_MAIL", "log"),
+		MailFrom:        os.Getenv("QPID_MAIL_FROM"),
+		ResendKey:       os.Getenv("QPID_RESEND_KEY"),
 		TurnstileKey:    os.Getenv("QPID_TURNSTILE_SITE_KEY"),
 		TurnstileSecret: os.Getenv("QPID_TURNSTILE_SECRET"),
 		TrustProxy:      os.Getenv("QPID_TRUST_PROXY") == "true",
@@ -57,6 +63,9 @@ func Load() (Config, error) {
 		if c.SMS == "log" {
 			return c, errors.New("QPID_SMS=log writes phone numbers and codes to the log, so production refuses it. For a test server, set QPID_ENV=lab")
 		}
+		if c.Mail == "log" {
+			return c, errors.New("QPID_MAIL=log writes email codes to the log, so production refuses it. Use QPID_MAIL=resend")
+		}
 		if n := len(c.AdminPassword); n > 0 && n < 16 {
 			return c, errors.New("QPID_ADMIN_PASSWORD needs at least 16 characters")
 		}
@@ -66,6 +75,12 @@ func Load() (Config, error) {
 		}
 	default:
 		return c, errors.New(`QPID_ENV must be "lab" or "production"`)
+	}
+	if c.Mail != "log" && c.Mail != "resend" {
+		return c, errors.New(`QPID_MAIL must be "log" or "resend"`)
+	}
+	if c.Mail == "resend" && (c.ResendKey == "" || c.MailFrom == "") {
+		return c, errors.New("QPID_MAIL=resend needs QPID_RESEND_KEY and QPID_MAIL_FROM")
 	}
 	if (c.TurnstileKey == "") != (c.TurnstileSecret == "") {
 		return c, errors.New("set both QPID_TURNSTILE_SITE_KEY and QPID_TURNSTILE_SECRET, or neither")

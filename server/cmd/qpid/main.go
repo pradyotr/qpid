@@ -19,6 +19,7 @@ import (
 	"github.com/pradyotr/qpid/server/internal/db"
 	"github.com/pradyotr/qpid/server/internal/hashing"
 	"github.com/pradyotr/qpid/server/internal/live"
+	"github.com/pradyotr/qpid/server/internal/mailer"
 	"github.com/pradyotr/qpid/server/internal/matching"
 	"github.com/pradyotr/qpid/server/internal/notebook"
 	"github.com/pradyotr/qpid/server/internal/push"
@@ -76,6 +77,11 @@ func run() error {
 	}
 	go (&push.Worker{DB: pool, Sender: sender}).Run(ctx)
 
+	var mail auth.Mailer = mailer.Log{}
+	if cfg.Mail == "resend" {
+		mail = mailer.NewResend(cfg.ResendKey, cfg.MailFrom)
+	}
+
 	hub := live.New()
 	books := &notebook.Service{DB: pool, Keys: keys, Limiter: limiter, NoBottles: !cfg.Lab, Live: hub}
 	hub.OnChange = func(userID string, here bool) {
@@ -90,7 +96,7 @@ func run() error {
 		Addr: cfg.Addr,
 		Handler: (&api.Server{
 			DB:            pool,
-			Auth:          &auth.Service{DB: pool, Keys: keys, SMS: sms, Limiter: limiter},
+			Auth:          &auth.Service{DB: pool, Keys: keys, SMS: sms, Mail: mail, Limiter: limiter},
 			Matching:      &matching.Service{DB: pool, Keys: keys, Limiter: limiter, Live: hub},
 			Notebooks:     books,
 			Live:          hub,

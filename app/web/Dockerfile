@@ -5,6 +5,10 @@ COPY package.json package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci --legacy-peer-deps --no-audit --no-fund --fetch-retries=6 --fetch-timeout=120000
 COPY . .
 # The website talks to its own address, so it needs no EXPO_PUBLIC_API_URL.
+# The tip links are optional: docker build --build-arg TIP_URL_WORLD=https://...
+ARG TIP_URL_INDIA=""
+ARG TIP_URL_WORLD=""
+ENV EXPO_PUBLIC_TIP_URL_INDIA=$TIP_URL_INDIA EXPO_PUBLIC_TIP_URL_WORLD=$TIP_URL_WORLD
 ENV CI=1 EXPO_NO_TELEMETRY=1 EXPO_PUBLIC_VARIANT=lab QPID_WEB=1
 RUN npx expo export --platform web --output-dir dist
 

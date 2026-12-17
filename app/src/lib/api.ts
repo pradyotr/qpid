@@ -124,6 +124,10 @@ export const api = {
   recover: (x: Secrets & { username: string; recovery_key: string }) => call<void>('POST', '/v1/auth/recover', { ...x, platform: 'web' }),
   changePassword: (x: Secrets & { old_auth_key: string; recovery_key?: string; vault_by_recovery?: string }) => call<void>('POST', '/v1/auth/password', { ...x, platform: 'web' }),
 
+  /** Sends a code to this address. The server forgets the address right after. */
+  startEmail: (email: string) => call<void>('POST', '/v1/me/email/start', { email }),
+  verifyEmail: (code: string) => call<Me>('POST', '/v1/me/email/verify', { code }),
+
   patchMe: (x: Partial<Pick<MyProfile, 'display_name' | 'bio' | 'visibility'>>) => call<Me>('PATCH', '/v1/me', x),
   putPicture: (jpeg: Blob) => call<Me>('PUT', '/v1/me/picture', jpeg),
   removePicture: () => call<Me>('DELETE', '/v1/me/picture'),

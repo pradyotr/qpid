@@ -55,6 +55,7 @@ type Service struct {
 	DB      *pgxpool.Pool
 	Keys    *hashing.Keyring
 	SMS     SMSSender
+	Mail    Mailer
 	Limiter *ratelimit.Limiter
 }
 

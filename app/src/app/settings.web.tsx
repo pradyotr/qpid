@@ -43,7 +43,8 @@ export default function Settings() {
       <Hand size={40}>little settings</Hand>
       {me.profile ? (
         <>
-          <Profile me={me} profile={me.profile} />
+          <Profile profile={me.profile} />
+          <Wishes me={me} />
           <Diary />
           <Password />
           <NewCode />
@@ -67,6 +68,7 @@ export default function Settings() {
           • if one of you reports a bottle, qpid can read the pages in it.
         </Body>
       </Card>
+      <Tips />
       <PillButton kind="danger" label={me.profile ? 'delete my account & letters' : 'leave & delete everything'} onPress={remove} />
     </FormPage>
   );
@@ -78,7 +80,7 @@ const WHO = [
   ['hidden', 'nobody', "you don't show up at all. people who saved you before won't notice"],
 ] as const;
 
-function Profile({ me, profile }: { me: Me; profile: NonNullable<Me['profile']> }) {
+function Profile({ profile }: { profile: NonNullable<Me['profile']> }) {
   const { setMe } = useSession();
   const [name, setName] = useState(profile.display_name);
   const [bio, setBio] = useState(profile.bio);
@@ -128,9 +130,104 @@ function Profile({ me, profile }: { me: Me; profile: NonNullable<Me['profile']> 
           );
         })}
       </View>
-      <Body soft>
-        {me.wish_cap === 1 ? 'you can have 1 wish out at a time' : `you can have ${me.wish_cap} wishes out at a time`}. a wish lasts {me.match_window_days} days.
+    </Card>
+  );
+}
+
+/** How many wishes this profile has, and how to get more. */
+function Wishes({ me }: { me: Me }) {
+  const { setMe } = useSession();
+  const [email, setEmail] = useState('');
+  const [sent, setSent] = useState('');
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const run = async (f: () => Promise<void>) => {
+    setBusy(true);
+    setError('');
+    try {
+      await f();
+    } catch (e) {
+      setError(words(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const send = () =>
+    run(async () => {
+      await api.startEmail(email.trim());
+      setSent(email.trim());
+      setCode('');
+    });
+  const verify = () =>
+    run(async () => {
+      setMe(await api.verifyEmail(code.trim()));
+    });
+
+  if (me.level === 'verified') {
+    return (
+      <Card style={{ gap: 8 }}>
+        <Text style={styles.label}>your wishes</Text>
+        <Body>you can have {me.wish_cap} wishes out at a time, for {me.match_window_days} days each. your email is verified ✓</Body>
+      </Card>
+    );
+  }
+  return (
+    <Card style={{ gap: 14 }}>
+      <Text style={styles.label}>your wishes</Text>
+      <Body>
+        you can have 1 wish out at a time, for {me.match_window_days} days. verify your email, and you can have 3, for 30 days each.
       </Body>
+      {sent ? (
+        <>
+          <Field
+            label={`the code we sent to ${sent}`}
+            value={code}
+            onChangeText={(t) => setCode(t.replace(/\D/g, ''))}
+            maxLength={6}
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            hint="it works for 15 minutes. look in your spam folder too"
+            onSubmitEditing={verify}
+          />
+          <PillButton label={busy ? 'checking…' : 'verify'} onPress={verify} disabled={busy || code.length !== 6} />
+          <Link label="use another email, or send it again" onPress={() => setSent('')} />
+        </>
+      ) : (
+        <>
+          <Field
+            label="email"
+            value={email}
+            onChangeText={setEmail}
+            inputMode="email"
+            autoComplete="email"
+            hint="only for this code. qpid doesn't keep your address"
+            onSubmitEditing={send}
+          />
+          <PillButton kind="soft" label={busy ? 'sending…' : 'send me a code'} onPress={send} disabled={busy || !email.includes('@')} />
+        </>
+      )}
+      {!!error && <Body style={{ color: colors.wax }}>{error}</Body>}
+    </Card>
+  );
+}
+
+// Pages where people can leave a tip. They are set when the website is built, and the card is hidden without them.
+const TIPS = [
+  { label: 'tip with UPI (India)', url: process.env.EXPO_PUBLIC_TIP_URL_INDIA },
+  { label: 'tip from anywhere else', url: process.env.EXPO_PUBLIC_TIP_URL_WORLD },
+].filter((t) => t.url?.startsWith('https://'));
+
+function Tips() {
+  if (!TIPS.length) return null;
+  return (
+    <Card style={{ gap: 10 }}>
+      <Text style={styles.label}>keep qpid afloat</Text>
+      <Body>qpid is free, without ads. if it brought you something good, you can help to pay for the server.</Body>
+      {TIPS.map((t) => (
+        <Link key={t.label} label={t.label} onPress={() => window.open(t.url, '_blank', 'noopener')} />
+      ))}
     </Card>
   );
 }

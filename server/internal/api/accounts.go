@@ -23,6 +23,8 @@ func (s *Server) accountRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/auth/recover/start", s.startRecovery)
 	mux.HandleFunc("POST /v1/auth/recover", s.recoverAccount)
 	mux.Handle("POST /v1/auth/password", s.authed(s.changePassword))
+	mux.Handle("POST /v1/me/email/start", s.authed(s.startEmail))
+	mux.Handle("POST /v1/me/email/verify", s.authed(s.verifyEmail))
 }
 
 // After this many wrong passwords or codes in an hour, the next tries need a bot check.
@@ -238,6 +240,30 @@ func (s *Server) recoverAccount(w http.ResponseWriter, r *http.Request) {
 		s.handOver(w, in.Platform, &sess)
 	}
 	s.reply(w, sess, err)
+}
+
+func (s *Server) startEmail(w http.ResponseWriter, r *http.Request, userID string) {
+	var in struct {
+		Email string `json:"email"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	s.done(w, s.Auth.StartEmail(r.Context(), userID, in.Email, s.clientIP(r)))
+}
+
+func (s *Server) verifyEmail(w http.ResponseWriter, r *http.Request, userID string) {
+	var in struct {
+		Code string `json:"code"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if err := s.Auth.VerifyEmail(r.Context(), userID, in.Code); err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.getMe(w, r, userID)
 }
 
 func (s *Server) changePassword(w http.ResponseWriter, r *http.Request, userID string) {
