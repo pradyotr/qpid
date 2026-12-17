@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { View } from 'react-native';
 import { router } from 'expo-router';
 import { ApiError } from '../lib/api';
+import { afterSignIn } from '../lib/invite';
 import { useMe, useSession } from '../lib/session.web';
 import { Field, FormPage, Link } from '../components/Form';
 import { BotCheckError, useBotCheck } from '../components/BotCheck';
@@ -29,7 +30,7 @@ export default function Login() {
     setError('');
     try {
       await (lost ? recover(username, code, password, bots.check) : signIn(username, password, bots.check));
-      router.replace('/');
+      router.replace(afterSignIn());
     } catch (e) {
       setError(e instanceof ApiError || e instanceof BotCheckError ? e.message : 'something went wrong. try again?');
       setBusy(false);

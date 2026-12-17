@@ -6,6 +6,7 @@ import { api, ApiError, type Me } from '../lib/api';
 import { useMe, useSession } from '../lib/session.web';
 import { onSyncState, push, type SyncState } from '../lib/vault.web';
 import { Avatar, Field, FormPage, Link, RecoveryCode } from '../components/Form';
+import { ShareButtons } from '../components/ShareLink';
 import { Tips } from '../components/Tips';
 import { Body, Card, Hand, PillButton } from '../components/ui';
 import { colors, fonts, radius } from '../theme';
@@ -81,8 +82,8 @@ export default function Settings() {
 
 const WHO = [
   ['everyone', 'everyone', 'people find you by your name or username'],
-  ['link', 'only with my username', 'people must type your exact username'],
-  ['hidden', 'nobody', "you don't show up at all. people who saved you before won't notice"],
+  ['link', 'only with my username', 'people need your link or your exact username'],
+  ['hidden', 'nobody', "you don't show up at all, and your link stops working. people who saved you before won't notice"],
 ] as const;
 
 function Profile({ profile }: { profile: NonNullable<Me['profile']> }) {
@@ -109,12 +110,13 @@ function Profile({ profile }: { profile: NonNullable<Me['profile']> }) {
 
   return (
     <Card style={{ gap: 16 }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
-        <Avatar name={profile.display_name} picture={profile.picture} size={72} />
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <Avatar name={profile.display_name} picture={profile.picture} size={56} />
         <View style={{ flex: 1 }}>
-          <Hand size={28}>{profile.display_name}</Hand>
+          <Hand size={24}>{profile.display_name}</Hand>
           <Body soft>@{profile.username}</Body>
         </View>
+        {profile.visibility !== 'hidden' && <ShareButtons username={profile.username} />}
       </View>
       <View style={{ flexDirection: 'row', gap: 18 }}>
         <Link label={profile.picture ? 'change picture' : 'add a picture'} onPress={choose} />

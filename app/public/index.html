@@ -5,9 +5,19 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
     <title>%WEB_TITLE%</title>
     <meta name="description" content="Write to someone you've drifted from. They won't see it. But if they ever write to you too, qpid tells you both." />
-    <meta property="og:title" content="qpid: write to someone you've drifted from" />
+    <!-- Caddy fills in the template parts (web/Caddyfile). The preview of a personal link never depends on whether that profile exists. -->
+    {{if hasPrefix "/@" .OriginalReq.URL.Path}}<meta name="robots" content="noindex" />
+    <meta property="og:title" content="Write me a letter on qpid" />
+    <meta property="og:description" content="I won't see it. But if I ever write to you too, qpid tells us both: we're thinking of each other." />
+    {{else}}<meta property="og:title" content="qpid: write to someone you've drifted from" />
     <meta property="og:description" content="They won't see it. But if they ever write to you too, qpid tells you both: you're thinking of each other." />
-    <meta property="og:type" content="website" />
+    {{end}}<meta property="og:type" content="website" />
+    <meta property="og:site_name" content="qpid" />
+    <meta property="og:image" content="https://{{.Host}}/preview.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="A letter in a bottle on a calm evening sea" />
+    <meta name="twitter:card" content="summary_large_image" />
     <meta name="theme-color" content="#F9DDD9" />
     <link rel="apple-touch-icon" href="/icon.png" />
     <style id="expo-reset">

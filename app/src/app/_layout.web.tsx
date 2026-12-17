@@ -92,6 +92,7 @@ function Navigator() {
             <Stack.Screen name="login" />
             <Stack.Screen name="terms" />
             <Stack.Screen name="privacy" />
+            <Stack.Screen name="[handle]" />
           </Stack>
         </Pane>
       </View>

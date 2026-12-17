@@ -1,6 +1,15 @@
 # Serves the website, and passes the API on, so that both have the same address.
 {
 	admin off
+	# An error line normally holds the visitor's network address and the page. privacy.tsx promises not to write that down.
+	log {
+		format filter {
+			wrap json
+			fields {
+				request delete
+			}
+		}
+	}
 }
 (qpid) {
 	@server path /v1/* /admin /admin/* /healthz
@@ -23,6 +32,7 @@
 		header @hashed Cache-Control "public, max-age=31536000, immutable"
 		header @page Cache-Control no-cache
 		try_files {path} /index.html
+		templates # the link previews in index.html need the address of the site
 		file_server
 	}
 }

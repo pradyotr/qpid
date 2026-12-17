@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { View } from 'react-native';
 import { router } from 'expo-router';
 import { api, ApiError } from '../lib/api';
+import { afterSignIn } from '../lib/invite';
 import { useMe, useSession } from '../lib/session.web';
 import { Field, FormPage, Link, RecoveryCode } from '../components/Form';
 import { Agree } from '../components/Legal';
@@ -41,7 +42,7 @@ export default function Join() {
   if (code) {
     const done = async () => {
       setMe(await api.me());
-      router.replace('/');
+      router.replace(afterSignIn());
     };
     return (
       <FormPage>

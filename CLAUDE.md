@@ -44,6 +44,9 @@ The website ships before the store app. It uses the same Expo code (react-native
   and `account.Blocked` compute it. Hiding a profile never changes what people who saved it see.
 - Profiles are public by choice: everyone, exact username only, or hidden. Never store the link between a profile and
   its wish hash: with names in the database, a leak would show who wished for whom.
+- **Profile links:** `/@username` (`app/src/app/[handle].tsx`, `lib/invite.ts`). Signed out, the page shows only what the address says and never
+  asks the server: otherwise a blocked person could see that they are blocked, and anyone could collect profiles. Never show visits or counts.
+- **Link previews:** the tags are in `app/public/index.html`, and Caddy's `templates` fills them in. `/@...` gets its own words, the same for every name.
 - **Live** (`server/internal/live`, `app/src/lib/live.web.ts`): one SSE connection per tab and an in-memory hub. An event says
   only "look again", then the tab fetches. Bottles go first to people who are here, then to those seen in the last day, then to
   everyone else except guests (they rarely can come back). `peer_here` exists only for open bottles.
@@ -67,7 +70,7 @@ The website ships before the store app. It uses the same Expo code (react-native
   (Razorpay refuses social sites). Keep the UPI ID out of git. Planned: style packs, later a subscription. Never sell
   wishes or "who wrote to you".
 - **Web code:** `*.web.ts(x)` files replace their neighbours. Both must have the same ending, or Metro picks the wrong one.
-  Screens in `src/app/*.web.tsx`, `join.tsx` and `login.tsx` are only in builds with `QPID_WEB=1`. Screens take their width from `usePane`. In screens that the website uses, `Alert` comes from `lib/alert`.
+  Screens in `src/app/*.web.tsx`, `join.tsx`, `login.tsx` and `[handle].tsx` are only in builds with `QPID_WEB=1`. Screens take their width from `usePane`. In screens that the website uses, `Alert` comes from `lib/alert`.
 - Order: accounts, live bottles, moderation, guest web UI, profiles, letters, search, sync, bot check, bans, email, terms and privacy policy, production setup (all done) → buy the domain and the server → launch. Instagram later, by a code in a DM.
 
 ## Notebooks (decided 2026-12-15)
