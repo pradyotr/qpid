@@ -32,6 +32,17 @@ services:
       QPID_ENV: lab
       QPID_SMS: log
       QPID_PUSH: log
+      QPID_TRUST_PROXY: "true"
+      # DEV ONLY password for http://localhost:8090/admin (with any user name).
+      QPID_ADMIN_PASSWORD: qpid-local-admin
+
+  # The website: http://localhost:8090
+  web:
+    build:
+      context: ./app
+      dockerfile: web/Dockerfile
+    depends_on: [server]
+    ports: ["8090:80"]
 
 volumes:
   pgdata:

@@ -189,8 +189,10 @@ func (s *Service) Login(ctx context.Context, username string, authKey []byte, pl
 		return LoggedIn{}, ErrBadLogin
 	}
 	out := LoggedIn{Session: Session{UserID: c.userID}, VaultByPassword: c.vaultByPassword}
-	err = pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error { return openSession(ctx, tx, &out.Session, platform) })
-	return out, err
+	if err := pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error { return openSession(ctx, tx, &out.Session, platform) }); err != nil {
+		return LoggedIn{}, err
+	}
+	return out, nil
 }
 
 // StartRecovery checks a recovery code and returns the box that it opens. The browser then

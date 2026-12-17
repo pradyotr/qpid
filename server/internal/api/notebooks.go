@@ -75,7 +75,11 @@ func (s *Server) endNotebook(w http.ResponseWriter, r *http.Request, userID stri
 }
 
 func (s *Server) reportNotebook(w http.ResponseWriter, r *http.Request, userID string) {
-	s.done(w, s.Notebooks.Report(r.Context(), userID, r.PathValue("id")))
+	var in notebook.Complaint
+	if r.ContentLength != 0 && !readJSON(w, r, &in) { // older apps send no body
+		return
+	}
+	s.done(w, s.Notebooks.Report(r.Context(), userID, r.PathValue("id"), in))
 }
 
 func (s *Server) reply(w http.ResponseWriter, v any, err error) {

@@ -2,7 +2,7 @@
 // The secret keys stay in this phone's Keychain or Keystore. The server gets only the
 // public keys and passes on boxes that it can't open.
 import * as Crypto from 'expo-crypto';
-import * as SecureStore from 'expo-secure-store';
+import { getKept, keep, unkeep } from './keep';
 import nacl from 'tweetnacl';
 
 /** Bottles and matches use different keys, so a match can't recognise you in a bottle. */
@@ -18,12 +18,10 @@ const cache = new Map<Purpose, nacl.BoxKeyPair>();
 export async function myKeys(p: Purpose): Promise<nacl.BoxKeyPair> {
   let pair = cache.get(p);
   if (!pair) {
-    const saved = await SecureStore.getItemAsync(keyName(p));
+    const saved = await getKept(keyName(p));
     pair = saved ? nacl.box.keyPair.fromSecretKey(fromBase64(saved)) : nacl.box.keyPair();
     if (!saved) {
-      await SecureStore.setItemAsync(keyName(p), toBase64(pair.secretKey), {
-        keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
-      });
+      await keep(keyName(p), toBase64(pair.secretKey));
     }
     cache.set(p, pair);
   }
@@ -32,8 +30,8 @@ export async function myKeys(p: Purpose): Promise<nacl.BoxKeyPair> {
 
 export async function forgetKeys() {
   cache.clear();
-  await SecureStore.deleteItemAsync(keyName('bottle'));
-  await SecureStore.deleteItemAsync(keyName('match'));
+  await unkeep(keyName('bottle'));
+  await unkeep(keyName('match'));
 }
 
 export async function seal(text: string, p: Purpose, peerKey: string): Promise<{ box: string; myKey: string }> {
@@ -53,6 +51,11 @@ export async function unseal(box: string, p: Purpose, peerKey: string): Promise<
   const n = nacl.box.nonceLength;
   const open = nacl.box.open(bytes.subarray(n), bytes.subarray(0, n), fromBase64(peerKey), me.secretKey);
   return open && new TextDecoder().decode(open);
+}
+
+/** The key that opens the pages between me and one other person. For a report: it opens nobody else's pages. */
+export async function sharedKey(p: Purpose, peerKey: string): Promise<string> {
+  return toBase64(nacl.box.before(fromBase64(peerKey), (await myKeys(p)).secretKey));
 }
 
 export function toBase64(b: Uint8Array): string {

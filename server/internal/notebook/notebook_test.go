@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/pradyotr/qpid/server/internal/db"
+	"github.com/pradyotr/qpid/server/internal/live"
 )
 
 var ctx = context.Background()
@@ -213,6 +214,86 @@ func TestReaderGetsOnlyOneBottle(t *testing.T) {
 	}
 }
 
+func TestDrawPrefersPeopleWhoAreHere(t *testing.T) {
+	s := setup(t)
+	s.Live = live.New()
+	s.Live.Grace = 0
+	me := newUser(t, s, 1)
+	ids := map[string]string{}
+	for i, name := range []string{"here", "today", "old", "lost guest"} {
+		ids[name] = newUser(t, s, byte(i+2))
+	}
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := s.DB.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec("INSERT INTO sessions (token_hash, user_id) VALUES ('1', $1)", ids["today"])
+	exec("DELETE FROM identities WHERE user_id = $1", ids["lost guest"])
+	_, leave, _ := s.Live.Join(ids["here"])
+
+	// Whoever is picked leaves the sea, so the next draw shows the next choice.
+	for _, name := range []string{"here", "today", "old"} {
+		n, err := s.Draw(ctx, me)
+		want(t, err, nil)
+		if n.peer != ids[name] {
+			t.Fatalf("the draw skipped %q", name)
+		}
+		if n.PeerHere != (name == "here") {
+			t.Fatalf("%q: PeerHere = %v", name, n.PeerHere)
+		}
+		exec("DELETE FROM user_keys WHERE user_id = $1", ids[name])
+	}
+	_, err := s.Draw(ctx, me)
+	want(t, err, ErrEmptySea)
+	leave()
+}
+
+func TestEventsAndUnopenedBottle(t *testing.T) {
+	s := setup(t)
+	s.Live = live.New()
+	a, b := newUser(t, s, 1), newUser(t, s, 2)
+	tab, _, _ := s.Live.Join(b)
+	n, err := s.Draw(ctx, a)
+	want(t, err, nil)
+	if len(tab) != 0 {
+		t.Fatal("b was told about a bottle that was not thrown yet")
+	}
+	_, err = s.Add(ctx, a, n.ID, entry(1, 2))
+	want(t, err, nil)
+	if e := <-tab; e.Type != "notebook" || e.Ref != n.ID {
+		t.Fatalf("got %+v", e)
+	}
+	want(t, s.Presence(ctx, a, true), nil)
+	if e := <-tab; e.Type != "presence" {
+		t.Fatalf("got %+v", e)
+	}
+
+	// b never opened it, so when a lets it go, nothing of it stays with b.
+	want(t, s.End(ctx, a, n.ID), nil)
+	<-tab
+	var left int
+	s.DB.QueryRow(ctx, "SELECT count(*) FROM outbox WHERE user_id = $1", b).Scan(&left) //nolint:errcheck
+	if l, _ := s.List(ctx, b); len(l) != 0 || left != 0 {
+		t.Fatalf("b still has %d bottles and %d notifications", len(l), left)
+	}
+
+	// A bottle that b did open stays, as ended.
+	n, _ = s.Draw(ctx, a)
+	_, err = s.Add(ctx, a, n.ID, entry(1, 2))
+	want(t, err, nil)
+	want(t, s.MarkRead(ctx, b, n.ID, 1), nil)
+	s.DB.QueryRow(ctx, "SELECT count(*) FROM outbox WHERE user_id = $1 AND read_at IS NULL", b).Scan(&left) //nolint:errcheck
+	if left != 0 {
+		t.Fatal("reading the bottle must read its notification")
+	}
+	want(t, s.End(ctx, a, n.ID), nil)
+	if l, _ := s.List(ctx, b); len(l) != 1 || !l[0].Ended {
+		t.Fatalf("unexpected %+v", l)
+	}
+}
+
 func TestChangedKeyIsRefused(t *testing.T) {
 	s := setup(t)
 	a, b := newUser(t, s, 1), newUser(t, s, 2)
@@ -231,7 +312,7 @@ func TestReportKeepsThemApart(t *testing.T) {
 	n, _ := s.Draw(ctx, a)
 	_, err := s.Add(ctx, a, n.ID, entry(1, 2))
 	want(t, err, nil)
-	want(t, s.Report(ctx, b, n.ID), nil)
+	want(t, s.Report(ctx, b, n.ID, Complaint{Reason: "rude", Keys: [][]byte{key(1)}}), nil)
 	_, err = s.Add(ctx, b, n.ID, entry(2, 1))
 	want(t, err, ErrEnded)
 	for _, u := range []string{a, b} {

@@ -30,7 +30,7 @@ const SEAL_PATH = (() => {
   const r = [6.6, 6.1, 6.8, 6.3, 6.7, 6.0, 6.6, 6.2, 6.9, 6.2];
   const pt = (i: number) => {
     const a = (i / r.length) * Math.PI * 2;
-    return [30 + Math.cos(a) * r[i % r.length], 73.5 + Math.sin(a) * r[i % r.length]];
+    return [30 + Math.cos(a) * r[Math.floor(i) % r.length], 73.5 + Math.sin(a) * r[Math.floor(i) % r.length]];
   };
   let d = `M${pt(0).join(',')}`;
   for (let i = 1; i <= r.length; i++) {

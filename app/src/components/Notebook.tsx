@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type Dispatch, type ReactNode, type SetStateAction } from 'react';
-import { Alert, InputAccessoryView, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { InputAccessoryView, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { Alert } from '../lib/alert';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import * as Crypto from 'expo-crypto';
@@ -30,7 +31,7 @@ type Undo = { page: string; strokes: Page['strokes']; stickers: Page['stickers']
  * letter looks the same everywhere. While you scroll, small pages appear on the right.
  * `mode` null means reading only.
  */
-export function Notebook({ pages, setPages, style, hello, mode, placeholder = 'say the thing you never got to say…', startAt, children }: {
+export function Notebook({ pages, setPages, style, hello, mode, placeholder = 'say the thing you never got to say…', startAt, photos = true, children }: {
   pages: SheetPage[];
   setPages?: Dispatch<SetStateAction<SheetPage[]>>;
   style: NoteStyle;
@@ -39,6 +40,8 @@ export function Notebook({ pages, setPages, style, hello, mode, placeholder = 's
   placeholder?: string;
   /** The page to scroll to when this changes. */
   startAt?: string;
+  /** Can you add photos? Not in a bottle. */
+  photos?: boolean;
   children?: ReactNode;
 }) {
   const { width: screen } = useWindowDimensions();
@@ -130,6 +133,17 @@ export function Notebook({ pages, setPages, style, hello, mode, placeholder = 's
       }, 50);
     },
   });
+
+  // A mouse has no second finger, so the wheel scrolls while you draw.
+  useEffect(() => {
+    if (Platform.OS !== 'web' || mode !== 'draw') return;
+    const el = scroller.current?.getScrollableNode() as HTMLElement | undefined;
+    const onWheel = (e: WheelEvent) => {
+      if (el) el.scrollTop += e.deltaY;
+    };
+    el?.addEventListener('wheel', onWheel, { passive: true });
+    return () => el?.removeEventListener('wheel', onWheel);
+  }, [mode]);
 
   // ---------- changing pages ----------
 
@@ -240,7 +254,8 @@ export function Notebook({ pages, setPages, style, hello, mode, placeholder = 's
     if (!input) return;
     focusNext.current = null;
     input.focus();
-    input.setSelection?.(to.at, to.at); // browsers don't have it
+    if (Platform.OS === 'web') (input as unknown as HTMLTextAreaElement).setSelectionRange(to.at, to.at);
+    else input.setSelection(to.at, to.at);
   }, [pages]);
 
   const single = pages.length === 1;
@@ -394,11 +409,11 @@ export function Notebook({ pages, setPages, style, hello, mode, placeholder = 's
               )}
               <View style={styles.tools}>
                 {!single && <Tool label={`▤ ${Math.min(current + 1, pages.length)}/${pages.length}`} onPress={() => setPinned((p) => !p)} on={pinned} />}
-                <Tool label="🌸 photo" onPress={addPhoto} />
+                {photos && <Tool label="🌸 photo" onPress={addPhoto} />}
                 <Tool label="＋ page" onPress={addPage} />
                 <Tool label="↶ undo" onPress={undoLast} disabled={undo.length === 0} />
               </View>
-              {mode === 'draw' && !single && <Text style={styles.tip}>scroll with two fingers</Text>}
+              {mode === 'draw' && !single && <Text style={styles.tip}>{Platform.OS === 'web' ? 'scroll with the wheel or two fingers' : 'scroll with two fingers'}</Text>}
             </>
           )}
         </View>
@@ -447,7 +462,8 @@ function EditPage({ page, width, style, hello, placeholder, mode, inputRef, onBo
   const caret = useRef(0);
 
   const follow = () => {
-    if (!focused.current) return;
+    // A browser keeps the cursor in view by itself, and reports the height of the box, not of the text.
+    if (!focused.current || Platform.OS === 'web') return;
     const part = page.body.length ? Math.min(1, caret.current / page.body.length) : 1;
     onCaret(top + Math.max(m.text.lineHeight, textHeight.current * part));
   };
@@ -585,7 +601,7 @@ export function ModeToggle({ mode, onChange }: { mode: EditMode; onChange: (m: E
 const styles = StyleSheet.create({
   keyboardBar: { flexDirection: 'row', justifyContent: 'flex-end', paddingHorizontal: 18, paddingVertical: 9, backgroundColor: colors.cream, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
   keyboardDone: { fontFamily: fonts.uiBold, fontSize: 15, color: colors.wax },
-  input: { flexGrow: 1, flexShrink: 0 },
+  input: { flexGrow: 1, flexShrink: 0, ...(Platform.OS === 'web' && { outlineStyle: 'none' as any }) }, // the cursor shows where you are
   label: { fontFamily: fonts.hand, fontSize: 19, color: colors.inkSoft, marginLeft: 6, marginBottom: 4 },
   foot: { position: 'absolute', bottom: -20, left: 0, right: 0, alignItems: 'center' },
   number: { fontFamily: fonts.ui, fontSize: 11.5, color: colors.inkSoft },
@@ -607,7 +623,7 @@ const styles = StyleSheet.create({
   toolbar: { paddingTop: 8, gap: 8 },
   hint: { fontFamily: fonts.ui, fontSize: 13, color: colors.inkSoft, textAlign: 'center', paddingVertical: 9, paddingHorizontal: 16 },
   tip: { fontFamily: fonts.ui, fontSize: 11.5, color: colors.inkSoft, textAlign: 'center', marginTop: -2 },
-  inks: { alignItems: 'center', gap: 11, paddingHorizontal: 20, paddingVertical: 5 },
+  inks: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', gap: 11, paddingHorizontal: 20, paddingVertical: 5 },
   ink: { width: 27, height: 27, borderRadius: 14, borderWidth: 1, borderColor: colors.line },
   inkOn: { borderWidth: 3, borderColor: colors.paper, transform: [{ scale: 1.22 }], ...shadow },
   eraser: {

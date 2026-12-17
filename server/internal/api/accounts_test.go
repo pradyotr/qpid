@@ -12,9 +12,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pradyotr/qpid/server/internal/admin"
 	"github.com/pradyotr/qpid/server/internal/auth"
 	"github.com/pradyotr/qpid/server/internal/db"
 	"github.com/pradyotr/qpid/server/internal/hashing"
+	"github.com/pradyotr/qpid/server/internal/live"
 	"github.com/pradyotr/qpid/server/internal/matching"
 	"github.com/pradyotr/qpid/server/internal/notebook"
 	"github.com/pradyotr/qpid/server/internal/ratelimit"
@@ -51,9 +53,11 @@ func setup(t *testing.T) *client {
 		t.Fatal(err)
 	}
 	l := ratelimit.New(pool)
+	hub := live.New()
 	s := &Server{
+		Live: hub, Admin: &admin.Admin{DB: pool, Live: hub, Limiter: l, Password: "open sesame"},
 		DB: pool, Auth: &auth.Service{DB: pool, Keys: keys, SMS: auth.LogSMS{}, Limiter: l},
-		Matching: &matching.Service{DB: pool, Keys: keys, Limiter: l}, Notebooks: &notebook.Service{DB: pool, Limiter: l},
+		Matching: &matching.Service{DB: pool, Keys: keys, Limiter: l}, Notebooks: &notebook.Service{DB: pool, Limiter: l, Live: hub},
 		OpenAuth: true, SecureCookies: true,
 	}
 	return &client{t: t, h: s.Routes()}

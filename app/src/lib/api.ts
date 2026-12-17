@@ -1,23 +1,26 @@
 // A thin client for the qpid server. Phone numbers are sent only when needed:
 // at sign-in, and as the targets of a wish or a block. The server hashes them
 // with a secret key and never stores them.
-import * as SecureStore from 'expo-secure-store';
+import { Platform } from 'react-native';
+import { getKept, keep } from './keep';
 import type { Wish } from './types';
 import { LAB } from './variant';
 
 // The server address can be changed in the lab app. It is kept on the device.
 const SERVER_KEY = 'qpid.server';
-export const DEFAULT_SERVER = process.env.EXPO_PUBLIC_API_URL ?? 'http://172.20.10.4:8787';
+// The website has the same address as the API.
+const WEB = Platform.OS === 'web';
+export const DEFAULT_SERVER = WEB ? '' : (process.env.EXPO_PUBLIC_API_URL ?? 'http://172.20.10.4:8787');
 let BASE = DEFAULT_SERVER;
 
 export async function loadServer(): Promise<string> {
-  if (LAB) BASE = (await SecureStore.getItemAsync(SERVER_KEY)) ?? DEFAULT_SERVER;
+  if (LAB && !WEB) BASE = (await getKept(SERVER_KEY)) ?? DEFAULT_SERVER;
   return BASE;
 }
 
 export async function setServer(url: string): Promise<void> {
   BASE = url.trim().replace(/\/+$/, '');
-  await SecureStore.setItemAsync(SERVER_KEY, BASE);
+  await keep(SERVER_KEY, BASE);
 }
 
 export const currentServer = () => BASE;
@@ -55,7 +58,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   }
   if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => ({}));
-  if (res.status === 401 && data.error === 'unauthorized' && token) onSignedOut?.();
+  if (res.status === 401 && data.error === 'unauthorized' && (token || WEB)) onSignedOut?.();
   if (!res.ok) throw new ApiError(res.status, data.error ?? 'unknown', data.message ?? 'something went wrong');
   return data as T;
 }
@@ -79,6 +82,8 @@ export type ServerNotebook = {
   ended: boolean;
   thrown?: boolean;
   peer_key: string | null;
+  /** Only for open bottles: the other person has qpid open now. */
+  peer_here?: boolean;
   created_at: string;
   updated_at: string;
 };
@@ -89,7 +94,11 @@ type NewEntry = { client_id: string; sender_key: string; recipient_key: string; 
 export type Me = { user_id: string; match_window_days: number; wish_cap: number; active_wishes: number };
 export type ServerMatch = { id: string; person_ref: string; matched_at: string; seen_at: string | null };
 
+export type ServerNotification = { id: number; kind: 'match' | 'bottle' | 'notebook'; ref: string | null; created_at: string; read: boolean };
+
 export const api = {
+  /** An anonymous account, for the website. The session comes as a cookie. Ask for the age first. */
+  guest: () => call<{ user_id: string }>('POST', '/v1/auth/guest', { adult: true, platform: 'web' }),
   authMode: () => call<{ mode: 'otp' | 'open' }>('GET', '/v1/auth/mode'),
   /** LAB ONLY: works only when the server runs with QPID_AUTH=open. */
   openLogin: (phone: string, platform: string) =>
@@ -121,7 +130,10 @@ export const api = {
   addEntry: (id: string, entry: NewEntry) => call<ServerNotebook>('POST', `/v1/notebooks/${id}/entries`, entry),
   markNotebookRead: (id: string, seq: number) => call<void>('POST', `/v1/notebooks/${id}/read`, { seq }),
   endNotebook: (id: string) => call<void>('POST', `/v1/notebooks/${id}/end`),
-  reportNotebook: (id: string) => call<void>('POST', `/v1/notebooks/${id}/report`),
+  reportNotebook: (id: string, reason: string, keys: string[]) => call<void>('POST', `/v1/notebooks/${id}/report`, { reason, keys }),
+
+  listNotifications: () => call<{ notifications: ServerNotification[] | null }>('GET', '/v1/notifications'),
+  readNotifications: () => call<void>('POST', '/v1/notifications/read'),
 
   putDevice: (platform: 'ios' | 'android', pushToken: string) =>
     call<void>('PUT', '/v1/devices', { platform, push_token: pushToken }),

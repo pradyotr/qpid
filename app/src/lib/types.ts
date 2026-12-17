@@ -73,6 +73,8 @@ export type Notebook = {
   /** A bottle that I threw, not one that washed up for me. Missing on copies saved before it existed. */
   thrown?: boolean;
   peerKey: string | null;
+  /** Only for open bottles: the other person has qpid open now. */
+  peerHere?: boolean;
   updatedAt: string;
 };
 

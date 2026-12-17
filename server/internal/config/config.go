@@ -17,6 +17,7 @@ type Config struct {
 	Auth          string // QPID_AUTH: "otp" (default) or "open" (lab only: phone number, no code)
 	SMS           string // QPID_SMS: "log" (lab only) — real providers to come
 	Push          string // QPID_PUSH: "log" or "expo"
+	AdminPassword string // QPID_ADMIN_PASSWORD: opens /admin. Empty turns that page off
 	TrustProxy    bool   // QPID_TRUST_PROXY: read the client IP from X-Forwarded-For
 }
 
@@ -30,6 +31,7 @@ func Load() (Config, error) {
 		Auth:          env("QPID_AUTH", "otp"),
 		SMS:           env("QPID_SMS", "log"),
 		Push:          env("QPID_PUSH", "log"),
+		AdminPassword: os.Getenv("QPID_ADMIN_PASSWORD"),
 		TrustProxy:    os.Getenv("QPID_TRUST_PROXY") == "true",
 	}
 	if v := os.Getenv("QPID_PEPPER_CURRENT"); v != "" {
@@ -49,6 +51,9 @@ func Load() (Config, error) {
 		}
 		if c.SMS == "log" {
 			return c, errors.New("QPID_SMS=log writes phone numbers and codes to the log, so production refuses it. For a test server, set QPID_ENV=lab")
+		}
+		if n := len(c.AdminPassword); n > 0 && n < 16 {
+			return c, errors.New("QPID_ADMIN_PASSWORD needs at least 16 characters")
 		}
 	default:
 		return c, errors.New(`QPID_ENV must be "lab" or "production"`)

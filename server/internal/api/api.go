@@ -14,7 +14,9 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/pradyotr/qpid/server/internal/account"
+	"github.com/pradyotr/qpid/server/internal/admin"
 	"github.com/pradyotr/qpid/server/internal/auth"
+	"github.com/pradyotr/qpid/server/internal/live"
 	"github.com/pradyotr/qpid/server/internal/matching"
 	"github.com/pradyotr/qpid/server/internal/notebook"
 	"github.com/pradyotr/qpid/server/internal/phone"
@@ -26,6 +28,8 @@ type Server struct {
 	Auth       *auth.Service
 	Matching   *matching.Service
 	Notebooks  *notebook.Service
+	Live       *live.Hub
+	Admin      *admin.Admin // may be nil
 	TrustProxy bool
 	// OpenAuth enables POST /v1/auth/open: sign in with only a phone number.
 	// TESTING ONLY. It must never be on in production.
@@ -75,6 +79,11 @@ func (s *Server) Routes() http.Handler {
 	mux.Handle("PUT /v1/devices", s.authed(s.putDevice))
 
 	s.notebookRoutes(mux)
+	s.liveRoutes(mux)
+	if s.Admin != nil {
+		s.Admin.ClientIP = s.clientIP
+		s.Admin.Routes(mux)
+	}
 
 	// A browser adds the session cookie by itself, so refuse writes that another website starts.
 	// The apps send no Origin header, so this doesn't affect them.
@@ -366,6 +375,7 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 		auth.ErrRateLimited:         {http.StatusTooManyRequests, "rate_limited"},
 		auth.ErrInvalidCode:         {http.StatusUnauthorized, "invalid_code"},
 		auth.ErrUnauthorized:        {http.StatusUnauthorized, "unauthorized"},
+		auth.ErrBanned:              {http.StatusForbidden, "banned"},
 		auth.ErrBadLogin:            {http.StatusUnauthorized, "bad_login"},
 		auth.ErrBadRecovery:         {http.StatusUnauthorized, "bad_recovery"},
 		auth.ErrBadKeys:             {http.StatusBadRequest, "bad_keys"},
@@ -448,6 +458,9 @@ func (sw *statusWriter) WriteHeader(code int) {
 	sw.status = code
 	sw.ResponseWriter.WriteHeader(code)
 }
+
+// Unwrap lets http.ResponseController reach the real writer, to flush live events.
+func (sw *statusWriter) Unwrap() http.ResponseWriter { return sw.ResponseWriter }
 
 // logRequests logs the method, the route pattern and the status. It never logs bodies,
 // so phone numbers never reach the logs.

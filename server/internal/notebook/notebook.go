@@ -1,5 +1,5 @@
 // Package notebook holds the notebooks that two people write in together:
-//   - bottle: a letter thrown into the sea. The server picks a random reader.
+//   - bottle: a letter thrown into the sea. The server picks a random reader, if possible one who is here now.
 //     The two take turns, and neither one ever learns who the other is.
 //   - match: the notebook that two matched people share. Both can add pages at any time.
 //
@@ -13,10 +13,12 @@ import (
 	"regexp"
 	"sort"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/pradyotr/qpid/server/internal/live"
 	"github.com/pradyotr/qpid/server/internal/ratelimit"
 )
 
@@ -27,9 +29,9 @@ const (
 	// MaxBox bounds one encrypted entry. Photos are shrunk on the phone to fit.
 	MaxBox = 3 << 20
 	// DailyThrows bounds new bottles per user per day.
-	DailyThrows = 10
+	DailyThrows = 30
 	// DailyEntries bounds how many entries one user adds per day, over all notebooks.
-	DailyEntries = 100
+	DailyEntries = 400
 
 	entriesPerPage = 3
 )
@@ -55,21 +57,26 @@ type Service struct {
 	Limiter *ratelimit.Limiter
 	// NoBottles refuses new bottles and keeps everyone away from the sea.
 	NoBottles bool
+	// Live nudges open tabs and knows who is here. It may be nil.
+	Live *live.Hub
 }
 
 // Notebook is how the API shows a notebook to one of its two writers.
 type Notebook struct {
-	ID         string    `json:"id"`
-	Kind       string    `json:"kind"`
-	MatchID    *string   `json:"match_id"`
-	EntryCount int       `json:"entry_count"`
-	ReadSeq    int       `json:"read_seq"`
-	LastMine   bool      `json:"last_mine"`
-	Ended      bool      `json:"ended"`
-	Thrown     bool      `json:"thrown"`   // a bottle that I threw, not one that washed up for me
-	PeerKey    []byte    `json:"peer_key"` // base64 in JSON; null if they have no key
-	CreatedAt  time.Time `json:"created_at"`
-	UpdatedAt  time.Time `json:"updated_at"`
+	ID         string  `json:"id"`
+	Kind       string  `json:"kind"`
+	MatchID    *string `json:"match_id"`
+	EntryCount int     `json:"entry_count"`
+	ReadSeq    int     `json:"read_seq"`
+	LastMine   bool    `json:"last_mine"`
+	Ended      bool    `json:"ended"`
+	Thrown     bool    `json:"thrown"`   // a bottle that I threw, not one that washed up for me
+	PeerKey    []byte  `json:"peer_key"` // base64 in JSON; null if they have no key
+	// PeerHere tells if the other person has qpid open. Only for open bottles: there it says nothing about who they are.
+	PeerHere  bool      `json:"peer_here"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+	peer      string    // never leaves the server
 }
 
 // Entry is one encrypted addition to a notebook.
@@ -93,14 +100,16 @@ type NewEntry struct {
 const selectNotebook = `
 	SELECT n.id::text, n.kind, n.match_id::text, n.entry_count,
 	       CASE WHEN n.user_a = $1 THEN n.read_a ELSE n.read_b END,
-	       coalesce(n.last_author = $1, false), n.ended_at IS NOT NULL, n.kind = 'bottle' AND n.user_a = $1, k.public_key, n.created_at, n.updated_at
+	       coalesce(n.last_author = $1, false), n.ended_at IS NOT NULL, n.kind = 'bottle' AND n.user_a = $1, k.public_key, n.created_at, n.updated_at,
+	       CASE WHEN n.user_a = $1 THEN n.user_b ELSE n.user_a END::text
 	FROM notebooks n
 	LEFT JOIN user_keys k ON k.purpose = n.kind
 		AND k.user_id = CASE WHEN n.user_a = $1 THEN n.user_b ELSE n.user_a END `
 
-func scanNotebook(r pgx.CollectableRow) (Notebook, error) {
+func (s *Service) scan(r pgx.CollectableRow) (Notebook, error) {
 	var n Notebook
-	err := r.Scan(&n.ID, &n.Kind, &n.MatchID, &n.EntryCount, &n.ReadSeq, &n.LastMine, &n.Ended, &n.Thrown, &n.PeerKey, &n.CreatedAt, &n.UpdatedAt)
+	err := r.Scan(&n.ID, &n.Kind, &n.MatchID, &n.EntryCount, &n.ReadSeq, &n.LastMine, &n.Ended, &n.Thrown, &n.PeerKey, &n.CreatedAt, &n.UpdatedAt, &n.peer)
+	n.PeerHere = n.Kind == KindBottle && !n.Ended && s.Live.Here(n.peer)
 	return n, err
 }
 
@@ -124,7 +133,9 @@ func (s *Service) SetKeys(ctx context.Context, userID string, bottle, match []by
 	return err
 }
 
-// Draw picks a random reader for a new bottle. The bottle stays invisible to them
+// Draw picks a random reader for a new bottle: first from the people who are here now, then from those
+// who were here in the last day, then from everyone else. A guest who has been away for a day is left
+// out, because most of them can't come back (their account lives in one browser). The bottle stays invisible to them
 // until its first entry arrives: the phone needs their key to encrypt it.
 func (s *Service) Draw(ctx context.Context, userID string) (Notebook, error) {
 	if s.NoBottles {
@@ -164,8 +175,16 @@ func (s *Service) Draw(ctx context.Context, userID string) (Notebook, error) {
 		  AND NOT EXISTS (SELECT 1 FROM blocks b JOIN identities i ON i.id_hash = b.id_hash AND i.revoked_at IS NULL
 			WHERE (b.owner_id = $1 AND i.user_id = k.user_id)
 			   OR (b.owner_id = k.user_id AND i.user_id = $1))
-		ORDER BY random() LIMIT 1
-		RETURNING id::text`, userID).Scan(&id)
+		  AND (k.user_id::text = ANY($2)
+			OR EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = k.user_id AND s.last_used_at > now() - interval '1 day')
+			OR EXISTS (SELECT 1 FROM profiles p WHERE p.user_id = k.user_id)
+			OR EXISTS (SELECT 1 FROM identities i WHERE i.user_id = k.user_id AND i.revoked_at IS NULL))
+		ORDER BY CASE
+			WHEN k.user_id::text = ANY($2) THEN 0
+			WHEN EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = k.user_id AND s.last_used_at > now() - interval '1 day') THEN 1
+			ELSE 2 END, random()
+		LIMIT 1
+		RETURNING id::text`, userID, s.Live.Everyone()).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Notebook{}, ErrEmptySea
 	}
@@ -206,7 +225,7 @@ func (s *Service) one(ctx context.Context, userID, where, arg string) (Notebook,
 	if err != nil {
 		return Notebook{}, err
 	}
-	n, err := pgx.CollectExactlyOneRow(rows, scanNotebook)
+	n, err := pgx.CollectExactlyOneRow(rows, s.scan)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Notebook{}, ErrNotFound
 	}
@@ -221,7 +240,7 @@ func (s *Service) List(ctx context.Context, userID string) ([]Notebook, error) {
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, scanNotebook)
+	return pgx.CollectRows(rows, s.scan)
 }
 
 // Entries returns the next few entries after a sequence number. Call it until it returns none.
@@ -362,7 +381,37 @@ func (s *Service) Add(ctx context.Context, userID, id string, in NewEntry) (Note
 	if err := tx.Commit(ctx); err != nil {
 		return Notebook{}, err
 	}
+	s.nudge(id, peer, userID)
 	return s.get(ctx, userID, id)
+}
+
+// nudge tells the open tabs of these people to look at a notebook again.
+func (s *Service) nudge(id string, userIDs ...string) {
+	for _, u := range userIDs {
+		s.Live.Send(u, live.Event{Type: "notebook", Ref: id})
+	}
+}
+
+// Presence is called when a person opens or closes qpid. It tells whoever shares a bottle with them.
+func (s *Service) Presence(ctx context.Context, userID string, here bool) error {
+	if !here {
+		// Draw needs to know when they were here last.
+		if _, err := s.DB.Exec(ctx, `UPDATE sessions SET last_used_at = now()
+			WHERE token_hash = (SELECT token_hash FROM sessions WHERE user_id = $1 ORDER BY last_used_at DESC LIMIT 1)`, userID); err != nil {
+			return err
+		}
+	}
+	rows, err := s.DB.Query(ctx, `SELECT n.id::text, CASE WHEN n.user_a = $1 THEN n.user_b ELSE n.user_a END::text
+		FROM notebooks n WHERE (n.user_a = $1 OR n.user_b = $1) AND `+openBottle, userID)
+	if err != nil {
+		return err
+	}
+	var id, peer string
+	_, err = pgx.ForEachRow(rows, []any{&id, &peer}, func() error {
+		s.Live.Send(peer, live.Event{Type: "presence", Ref: id})
+		return nil
+	})
+	return err
 }
 
 // openBottle is the condition for a bottle that keeps its two writers busy: thrown, and not ended.
@@ -389,32 +438,85 @@ func lockBottles(ctx context.Context, tx pgx.Tx, userIDs ...string) error {
 	return nil
 }
 
-// MarkRead records how far I have read.
+// MarkRead records how far I have read. Once I have read it all, its notifications are read too.
 func (s *Service) MarkRead(ctx context.Context, userID, id string, seq int) error {
-	return s.update(ctx, `
+	if err := s.update(ctx, `
 		UPDATE notebooks SET
 			read_a = CASE WHEN user_a = $1 THEN greatest(read_a, least($3, entry_count)) ELSE read_a END,
 			read_b = CASE WHEN user_b = $1 THEN greatest(read_b, least($3, entry_count)) ELSE read_b END
-		WHERE id = $2 AND (user_a = $1 OR user_b = $1)`, userID, id, seq)
-}
-
-// End lets a bottle drift away: nobody can write in it any more.
-func (s *Service) End(ctx context.Context, userID, id string) error {
-	return s.update(ctx, `
-		UPDATE notebooks SET ended_at = coalesce(ended_at, now())
-		WHERE id = $2 AND kind = 'bottle' AND (user_a = $1 OR user_b = $1)`, userID, id)
-}
-
-// Report ends a bottle and keeps these two apart from now on.
-// The server can't read the pages, so a report holds no content.
-func (s *Service) Report(ctx context.Context, userID, id string) error {
-	if err := s.End(ctx, userID, id); err != nil {
+		WHERE id = $2 AND (user_a = $1 OR user_b = $1)`, userID, id, seq); err != nil {
 		return err
 	}
 	_, err := s.DB.Exec(ctx, `
-		INSERT INTO notebook_reports (reporter_id, reported_id, notebook_id)
-		SELECT $1, CASE WHEN user_a = $1 THEN user_b ELSE user_a END, id FROM notebooks WHERE id = $2
-		ON CONFLICT DO NOTHING`, userID, id)
+		UPDATE outbox SET read_at = now() WHERE user_id = $1 AND ref = $2 AND read_at IS NULL
+		  AND $3 >= (SELECT entry_count FROM notebooks WHERE id::text = $2)`, userID, id, seq)
+	return err
+}
+
+// End lets a bottle drift away: nobody can write in it any more. A bottle that its reader never
+// opened disappears, so that they don't find one that is already over.
+func (s *Service) End(ctx context.Context, userID, id string) error {
+	if !uuidRe.MatchString(id) {
+		return ErrNotFound
+	}
+	var reader string
+	err := s.DB.QueryRow(ctx, `
+		WITH gone AS (DELETE FROM notebooks
+			WHERE id = $2 AND kind = 'bottle' AND user_a = $1 AND entry_count = 1 AND read_b = 0 AND ended_at IS NULL
+			RETURNING id, user_b),
+		quiet AS (DELETE FROM outbox USING gone WHERE outbox.user_id = gone.user_b AND outbox.ref = gone.id::text)
+		SELECT user_b::text FROM gone`, userID, id).Scan(&reader)
+	if err == nil {
+		s.nudge(id, reader, userID)
+		return nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	return s.close(ctx, userID, id)
+}
+
+func (s *Service) close(ctx context.Context, userID, id string) error {
+	if err := s.update(ctx, `
+		UPDATE notebooks SET ended_at = coalesce(ended_at, now())
+		WHERE id = $2 AND kind = 'bottle' AND (user_a = $1 OR user_b = $1)`, userID, id); err != nil {
+		return err
+	}
+	n, err := s.get(ctx, userID, id)
+	if err == nil {
+		s.nudge(id, n.peer, userID)
+	}
+	return err
+}
+
+// Complaint is what someone says about a bottle.
+type Complaint struct {
+	Reason string `json:"reason"`
+	// Keys open the pages between these two people, so that a moderator can read them. The app computes
+	// them from its own secret key and the other person's public key. They open nobody else's pages.
+	Keys [][]byte `json:"keys"`
+}
+
+// Report ends a bottle and keeps these two apart from now on.
+func (s *Service) Report(ctx context.Context, userID, id string, c Complaint) error {
+	if utf8.RuneCountInString(c.Reason) > 500 || len(c.Keys) > 10 {
+		return ErrBadEntry
+	}
+	for _, k := range c.Keys {
+		if len(k) != 32 {
+			return ErrBadEntry
+		}
+	}
+	if c.Keys == nil {
+		c.Keys = [][]byte{}
+	}
+	if err := s.close(ctx, userID, id); err != nil {
+		return err
+	}
+	_, err := s.DB.Exec(ctx, `
+		INSERT INTO notebook_reports (reporter_id, reported_id, notebook_id, reason, keys)
+		SELECT $1, CASE WHEN user_a = $1 THEN user_b ELSE user_a END, id, $3, $4 FROM notebooks WHERE id = $2
+		ON CONFLICT DO NOTHING`, userID, id, c.Reason, c.Keys)
 	return err
 }
 

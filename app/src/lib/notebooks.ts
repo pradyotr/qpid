@@ -2,7 +2,7 @@
 // Each turn adds one encrypted entry: new pages, plus doodles and photos added to older pages.
 import * as Crypto from 'expo-crypto';
 import { api, ApiError, type ServerNotebook } from './api';
-import { myKeys, seal, toBase64, unseal } from './boxes';
+import { myKeys, seal, sharedKey, toBase64, unseal } from './boxes';
 import * as db from './db';
 import type { Notebook, NotebookEntry, Page } from './types';
 import { cleanPages, readPages, type SheetPage } from '../notes/pages';
@@ -28,6 +28,7 @@ const fromServer = (n: ServerNotebook): Notebook => ({
   ended: n.ended,
   thrown: !!n.thrown,
   peerKey: n.peer_key,
+  peerHere: !!n.peer_here,
   updatedAt: n.updated_at,
 });
 
@@ -58,6 +59,12 @@ export function syncNotebooks(): Promise<void> {
   return running;
 }
 
+/** Like syncNotebooks, but never joins a run that started before this call: that run may have missed the news. */
+export async function syncAgain(): Promise<void> {
+  if (running) await running.catch(() => {});
+  return syncNotebooks();
+}
+
 async function sync() {
   await sendKeys();
   const { notebooks } = await api.listNotebooks();
@@ -79,8 +86,12 @@ async function sync() {
   }
 }
 
-/** Turns the entries into one notebook, oldest page first. `them` is how the other person is called. */
-export function assemble(entries: NotebookEntry[], them: string): SheetPage[] {
+/**
+ * Turns the entries into one notebook, oldest page first. `them` is how the other person is called.
+ * Bottles have no photos, so that strangers can't send pictures. One that arrives anyway is not shown.
+ */
+export function assemble(entries: NotebookEntry[], them: string, photos: boolean): SheetPage[] {
+  const read = (v: unknown) => readPages(v).map((p) => (photos ? p : { ...p, stickers: [] }));
   const pages: SheetPage[] = [];
   const byId = new Map<string, SheetPage>();
   for (const e of entries) {
@@ -100,13 +111,13 @@ export function assemble(entries: NotebookEntry[], them: string): SheetPage[] {
     const label = letter
       ? `${who} · a letter from ${letter.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}`
       : `${who} · ${day}`;
-    readPages(data.pages).forEach((p, i) => {
+    read(data.pages).forEach((p, i) => {
       if (byId.has(p.id)) return;
       const sheet: SheetPage = { id: p.id, body: '', strokes: [], stickers: [], under: [p], mine: e.mine, label: i === 0 ? label : undefined };
       byId.set(p.id, sheet);
       pages.push(sheet);
     });
-    for (const m of readPages(data.marks)) byId.get(m.id)?.under!.push({ ...m, body: '' });
+    for (const m of read(data.marks)) byId.get(m.id)?.under!.push({ ...m, body: '' });
   }
   return pages;
 }
@@ -148,6 +159,30 @@ export async function sendEntry(n: Notebook, payload: Payload, clientId: string)
   }
   // The pages are on their way. A failed sync here must not look like a failed send.
   await syncNotebooks().catch(() => {});
+}
+
+/** Takes back a bottle that nobody answered. The letter becomes a draft again, ready for another reader. */
+export async function takeBack(n: Notebook): Promise<void> {
+  const [first] = await db.entriesOf(n.id);
+  const pages = first?.payload ? readPages(JSON.parse(first.payload).pages) : [];
+  if (pages.length) await db.putDraft('bottle', pages);
+  await api.endNotebook(n.id);
+  await syncAgain().catch(() => {});
+}
+
+/** Reports a bottle, with the keys that let a moderator read it. */
+export async function reportBottle(id: string, reason: string): Promise<void> {
+  const mine = toBase64((await myKeys('bottle')).publicKey);
+  const peers = new Set<string>();
+  for (let last = 0; peers.size < 10; ) {
+    const { entries } = await api.listEntries(id, last);
+    if (!entries?.length) break;
+    for (const e of entries) {
+      if (e.my_key === mine) peers.add(e.peer_key);
+      last = e.seq;
+    }
+  }
+  await api.reportNotebook(id, reason, await Promise.all([...peers].slice(0, 10).map((k) => sharedKey('bottle', k))));
 }
 
 /** A bottle that is being thrown. Keep it between tries, so a retry can't throw a second one. */

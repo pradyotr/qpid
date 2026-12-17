@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, FlatList, Pressable, RefreshControl, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { FlatList, Platform, Pressable, RefreshControl, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect } from 'expo-router';
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withTiming } from 'react-native-reanimated';
 import * as db from '../lib/db';
+import { onNews } from '../lib/live';
 import { isMyTurn, isUnread, openBottle, strangerName, syncNotebooks } from '../lib/notebooks';
 import type { Notebook } from '../lib/types';
 import { Bob, BottleArt, Sea, sea } from '../components/Sea';
+import { Bell } from '../components/Notices';
 import { Body, Hand, PillButton } from '../components/ui';
 import { colors, fonts, radius, shadow } from '../theme';
+
+const WEB = Platform.OS === 'web';
 
 /** Where bottles wash up. */
 export default function Shore() {
@@ -41,7 +45,10 @@ export default function Shore() {
   useFocusEffect(
     useCallback(() => {
       refresh();
-    }, [refresh]),
+      return onNews(() => {
+        load();
+      });
+    }, [refresh, load]),
   );
 
   const fresh = bottles?.filter(isUnread).length ?? 0;
@@ -50,17 +57,8 @@ export default function Shore() {
   const seaHeight = height * (empty ? 0.8 : 0.62);
   const open = bottles ? openBottle(bottles) : undefined;
 
-  const throwNew = () => {
-    if (!open) {
-      router.push('/bottle/new');
-      return;
-    }
-    // One bottle at a time: the old one must drift away first.
-    Alert.alert('you already have a bottle', 'you can have one bottle at a time, thrown or found. to throw a new one, let this one drift away first.', [
-      { text: 'not now', style: 'cancel' },
-      { text: 'open my bottle', onPress: () => router.push(`/notebook/${open.id}`) },
-    ]);
-  };
+  // One bottle at a time: an open one must drift away before the next.
+  const go = () => router.push(open ? `/notebook/${open.id}` : '/bottle/new');
 
   return (
     <View style={{ flex: 1, backgroundColor: sea.sand }}>
@@ -77,16 +75,27 @@ export default function Shore() {
         {empty && <UnderWater top={horizon + (seaHeight - horizon) * 0.27} water={seaHeight - horizon} />}
       </Sea>
       <SafeAreaView edges={['top']} style={styles.top} pointerEvents="box-none">
-        <Pressable onPress={() => router.back()} hitSlop={12}>
-          <Body>‹ back</Body>
-        </Pressable>
+        {/* On the website the shore is the home page. */}
+        {!WEB && (
+          <Pressable onPress={() => router.back()} hitSlop={12}>
+            <Body>‹ back</Body>
+          </Pressable>
+        )}
         <Hand size={42}>the shore</Hand>
+        {WEB && (
+          <View style={styles.corner}>
+            <Bell />
+            <Pressable onPress={() => router.push('/settings')} hitSlop={10} role="button" style={styles.gear}>
+              <Body>settings</Body>
+            </Pressable>
+          </View>
+        )}
       </SafeAreaView>
 
       <FlatList
         data={bottles ?? []}
         keyExtractor={(n) => n.id}
-        contentContainerStyle={{ padding: 20, gap: 12, paddingBottom: 130 }}
+        contentContainerStyle={{ width: '100%', maxWidth: 620, alignSelf: 'center', padding: 20, gap: 12, paddingBottom: 130 }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={sea.deep} />}
         ListHeaderComponent={
           bottles?.length ? (
@@ -99,7 +108,7 @@ export default function Shore() {
       />
 
       <View style={styles.fab} pointerEvents="box-none">
-        <PillButton label={draft ? '🍾  finish your bottle' : '🍾  throw a new bottle'} onPress={throwNew} style={{ paddingHorizontal: 34 }} />
+        <PillButton label={open ? '🍾  open your bottle' : draft ? '🍾  finish your bottle' : '🍾  throw a new bottle'} onPress={go} style={{ paddingHorizontal: 34 }} />
       </View>
     </View>
   );
@@ -159,7 +168,7 @@ function BottleRow({ bottle, onPress }: { bottle: Notebook; onPress: () => void 
       ? replied ? 'your bottle came back! open it' : 'washed up just for you. open it'
       : mine
         ? 'in your hands. write back?'
-        : replied ? 'floating back to them…' : 'looking for its person…';
+        : bottle.peerHere ? "in their hands. they're here now" : replied ? 'floating back to them…' : 'looking for its person…';
 
   const art = <BottleArt size={30} faded={bottle.ended} />;
   return (
@@ -178,10 +187,12 @@ function BottleRow({ bottle, onPress }: { bottle: Notebook; onPress: () => void 
 }
 
 const styles = StyleSheet.create({
-  top: { position: 'absolute', left: 22, top: 8, gap: 2 },
+  top: { position: 'absolute', left: 22, right: 22, top: 8, gap: 2, zIndex: 10 },
+  corner: { position: 'absolute', right: 0, top: 4, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  gear: { paddingVertical: 10 },
   under: { position: 'absolute', left: 0, right: 0, paddingHorizontal: 34, alignItems: 'center' },
   underTitle: { fontFamily: fonts.handBold, fontSize: 34, color: '#1F4D57', paddingRight: 5, marginBottom: 6, textAlign: 'center' },
-  underBody: { fontFamily: fonts.uiSemi, fontSize: 15, lineHeight: 22, color: '#24545E', textAlign: 'center' },
+  underBody: { fontFamily: fonts.uiSemi, fontSize: 15, lineHeight: 22, color: '#24545E', textAlign: 'center', maxWidth: 480 },
   bubble: { position: 'absolute', borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.85)' },
   fab: { position: 'absolute', bottom: 34, left: 0, right: 0, alignItems: 'center' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: colors.paper, borderRadius: radius.m, padding: 14, ...shadow },

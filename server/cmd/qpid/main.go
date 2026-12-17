@@ -11,11 +11,13 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/pradyotr/qpid/server/internal/admin"
 	"github.com/pradyotr/qpid/server/internal/api"
 	"github.com/pradyotr/qpid/server/internal/auth"
 	"github.com/pradyotr/qpid/server/internal/config"
 	"github.com/pradyotr/qpid/server/internal/db"
 	"github.com/pradyotr/qpid/server/internal/hashing"
+	"github.com/pradyotr/qpid/server/internal/live"
 	"github.com/pradyotr/qpid/server/internal/matching"
 	"github.com/pradyotr/qpid/server/internal/notebook"
 	"github.com/pradyotr/qpid/server/internal/push"
@@ -72,13 +74,25 @@ func run() error {
 	}
 	go (&push.Worker{DB: pool, Sender: sender}).Run(ctx)
 
+	hub := live.New()
+	books := &notebook.Service{DB: pool, Limiter: limiter, NoBottles: !cfg.Lab, Live: hub}
+	hub.OnChange = func(userID string, here bool) {
+		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		if err := books.Presence(ctx, userID, here); err != nil && ctx.Err() == nil {
+			slog.Error("presence", "err", err)
+		}
+	}
+
 	srv := &http.Server{
 		Addr: cfg.Addr,
 		Handler: (&api.Server{
 			DB:            pool,
 			Auth:          &auth.Service{DB: pool, Keys: keys, SMS: sms, Limiter: limiter},
-			Matching:      &matching.Service{DB: pool, Keys: keys, Limiter: limiter},
-			Notebooks:     &notebook.Service{DB: pool, Limiter: limiter, NoBottles: !cfg.Lab},
+			Matching:      &matching.Service{DB: pool, Keys: keys, Limiter: limiter, Live: hub},
+			Notebooks:     books,
+			Live:          hub,
+			Admin:         &admin.Admin{DB: pool, Live: hub, Limiter: limiter, Password: cfg.AdminPassword},
 			TrustProxy:    cfg.TrustProxy,
 			OpenAuth:      cfg.Auth == "open",
 			SecureCookies: !cfg.Lab,
@@ -88,6 +102,8 @@ func run() error {
 		ReadTimeout:  60 * time.Second,
 		WriteTimeout: 90 * time.Second,
 	}
+
+	srv.RegisterOnShutdown(hub.Close) // the live connections would hold the server open
 
 	errc := make(chan error, 1)
 	go func() {

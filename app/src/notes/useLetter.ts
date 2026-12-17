@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert } from 'react-native';
+import { Alert } from '../lib/alert';
 import * as db from '../lib/db';
 import type { Page } from '../lib/types';
 import { cleanPages, isBlank, newPage, type SheetPage } from './pages';

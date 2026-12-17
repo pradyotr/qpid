@@ -34,11 +34,17 @@ The website ships before the store app. It uses the same Expo code (react-native
 - Letters, saved names and notebook keys sync as ciphertext that only the vault key opens. Browsers can't be trusted to keep them.
 - Profiles are public by choice: everyone, exact username only, or hidden. Never store the link between a profile and
   its wish hash: with names in the database, a leak would show who wished for whom.
-- **Live:** one SSE connection per tab, an in-memory hub, and fetch after each event. Bottles go first to people who are online.
+- **Live** (`server/internal/live`, `app/src/lib/live.web.ts`): one SSE connection per tab and an in-memory hub. An event says
+  only "look again", then the tab fetches. Bottles go first to people who are here, then to those seen in the last day, then to
+  everyone else except guests (they rarely can come back). `peer_here` exists only for open bottles.
+- The outbox is also the notification list (`read_at`). A bottle that its reader never opened disappears when its writer lets it go.
 - Notifications are only inside the site for now. Never hint at a wish that is not mutual.
-- **Before bottles go public:** reports that show the pages (the reporter's browser shares the key for that pair), bans,
-  a bot check, an admin page, no photos in bottles, 18+.
-- Order: accounts (done) → bottles live + moderation → guest web UI → letters, search, sync → email → launch. Instagram later, by a code in a DM.
+- **Reports:** the reporter's browser sends the NaCl shared key for that pair, and `/admin` (`QPID_ADMIN_PASSWORD`) opens the stored
+  boxes with it. Closing a report deletes the key. Bottles have no photos: `assemble` drops any that arrive.
+- **Before bottles go public:** a bot check at sign-up, and something that stops a banned guest from coming back as a new one.
+- **Web code:** `*.web.ts(x)` files replace their neighbours. Both must have the same ending, or Metro picks the wrong one.
+  Screens in `src/app/*.web.tsx` are only in builds with `QPID_WEB=1`. In screens that the website uses, `Alert` comes from `lib/alert`.
+- Order: accounts (done) → bottles live + moderation (done) → guest web UI (done) → profiles in the UI, letters, search, sync → email → launch. Instagram later, by a code in a DM.
 
 ## Notebooks (decided 2026-12-15)
 - A letter is a list of pages (`Page`: body, strokes, stickers). Positions are divided by the page width.
@@ -108,7 +114,7 @@ The website ships before the store app. It uses the same Expo code (react-native
 - The GitHub repo is public: never commit the full server address while `QPID_AUTH=open`.
 
 ## Commands
-- Backend: `docker compose up -d --build` → API on http://localhost:8787.
+- Everything: `docker compose up -d --build` → website on http://localhost:8090, API on http://localhost:8787.
 - Go has no local toolchain. Use Docker:
   `MSYS_NO_PATHCONV=1 docker run --rm --network qpid_default -v "E:/personal/qpid/server:/src" -v qpid-gomod:/go/pkg/mod -w /src -e QPID_TEST_DATABASE_URL=postgres://qpid:qpid@db:5432/qpid_test?sslmode=disable golang:1.25 go test -p 1 ./...` (`-p 1`: the packages share one test database)
 - App: `cd app && npx tsc --noEmit && npx expo-doctor`. Install packages with `npx expo install` (use `npm i --legacy-peer-deps` for plain JS libs).

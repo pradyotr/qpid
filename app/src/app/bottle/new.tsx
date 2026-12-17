@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert } from '../../lib/alert';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import * as Crypto from 'expo-crypto';
@@ -20,13 +21,14 @@ export default function NewBottle() {
   const letter = useLetter('bottle');
   const [mode, setMode] = useState<EditMode>('type');
   const [phase, setPhase] = useState<'writing' | 'corking' | 'thrown'>('writing');
+  const [bottle, setBottle] = useState('');
   const attempt = useRef<Throw>({ clientId: Crypto.randomUUID() });
 
   const send = async () => {
     setPhase('corking');
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     try {
-      await throwBottle(letter.pages, attempt.current);
+      setBottle(await throwBottle(letter.pages, attempt.current));
       await letter.finish();
       setPhase('thrown');
       setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy), 1480);
@@ -50,7 +52,7 @@ export default function NewBottle() {
   if (phase === 'thrown') {
     return (
       <View style={{ flex: 1 }}>
-        <BottleToss onDone={() => router.replace('/shore')} />
+        <BottleToss onDone={() => router.replace(`/notebook/${bottle}`)} />
         <Animated.View entering={FadeIn.delay(1900).duration(700)} style={styles.away} pointerEvents="none">
           <Hand size={38} style={{ textAlign: 'center' }}>off it goes…</Hand>
           <Body style={{ textAlign: 'center' }}>the tide will carry it to someone, somewhere.</Body>
@@ -63,7 +65,7 @@ export default function NewBottle() {
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.cream }}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
         <View style={styles.top}>
-          <Pressable onPress={() => letter.leave(() => router.back())} hitSlop={12} disabled={phase !== 'writing'}>
+          <Pressable onPress={() => letter.leave(() => (router.canGoBack() ? router.back() : router.replace('/shore')))} hitSlop={12} disabled={phase !== 'writing'}>
             <Body soft>cancel</Body>
           </Pressable>
           <ModeToggle mode={mode} onChange={setMode} />
@@ -77,6 +79,7 @@ export default function NewBottle() {
             hello="dear stranger,"
             placeholder="tell the sea something. a secret, a wish, the song in your head…"
             mode={phase === 'writing' ? mode : null}
+            photos={false}
           />
         )}
 
@@ -94,8 +97,8 @@ export default function NewBottle() {
 }
 
 const styles = StyleSheet.create({
-  top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 22, paddingVertical: 10 },
-  bottom: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 14, gap: 10 },
+  top: { width: '100%', maxWidth: 620, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 22, paddingVertical: 10 },
+  bottom: { width: '100%', maxWidth: 560, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 10, paddingBottom: 14, gap: 10 },
   note: { fontFamily: fonts.ui, fontSize: 12.5, lineHeight: 17, color: colors.inkSoft, textAlign: 'center' },
   away: { position: 'absolute', top: '17%', left: 30, right: 30, gap: 6 },
 });

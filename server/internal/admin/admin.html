@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>qpid reports</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; color: #3A2E2A; background: #FBF5EC; max-width: 760px; margin: 0 auto; padding: 24px 16px 60px; }
+  article { background: #FFFDF8; border: 1px solid #EADFD3; border-radius: 14px; padding: 18px; margin: 18px 0; }
+  .entry { border-left: 3px solid #EADFD3; padding-left: 14px; margin: 16px 0; }
+  .entry.them { border-color: #C8414B; }
+  small { color: #6F6058; }
+  p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0; }
+  svg { width: 220px; border: 1px solid #EADFD3; border-radius: 8px; background: #fff; display: block; margin: 8px 0; }
+  form { display: flex; gap: 10px; margin-top: 16px; }
+  button { font: inherit; font-weight: 600; padding: 9px 18px; border-radius: 99px; border: 1px solid #3A2E2A; background: none; color: #3A2E2A; cursor: pointer; }
+  button.ban { background: #C8414B; border-color: #C8414B; color: #fff; }
+</style>
+<h1>Reported bottles</h1>
+{{range .}}
+<article>
+  <small>{{.At.UTC.Format "2 Jan 2006 15:04"}} UTC · reported {{.Before}} {{if eq .Before 1}}time{{else}}times{{end}} before</small>
+  <p><strong>Reason:</strong> {{if .Reason}}{{.Reason}}{{else}}none given{{end}}</p>
+  {{range .Entries}}
+  <div class="entry{{if eq .By "reported person"}} them{{end}}">
+    <small>{{.By}} · {{.At.UTC.Format "2 Jan 15:04"}}</small>
+    {{if not .Open}}<p>This page can't be opened with the keys in the report.</p>{{end}}
+    {{range .Pages}}
+      {{if .Body}}<p>{{.Body}}</p>{{end}}
+      {{if .Strokes}}<svg viewBox="0 0 100 150">{{range .Lines}}<polyline points="{{.}}" fill="none" stroke="#3A2E2A" stroke-width="1"/>{{end}}</svg>{{end}}
+      {{if .Stickers}}<small>{{len .Stickers}} photo(s). qpid doesn't show photos in bottles, so the reader didn't see them.</small>{{end}}
+    {{end}}
+    {{if .Marks}}<small>also doodled on {{.Marks}} older page(s)</small>{{end}}
+  </div>
+  {{end}}
+  <form method="post" action="/admin/reports/{{.ID}}">
+    <button name="outcome" value="dismiss">Dismiss</button>
+    <button class="ban" name="outcome" value="ban">Ban the reported person</button>
+  </form>
+</article>
+{{else}}
+<p>Nothing to review.</p>
+{{end}}
+</html>

@@ -25,6 +25,7 @@ import (
 
 	"github.com/pradyotr/qpid/server/internal/account"
 	"github.com/pradyotr/qpid/server/internal/hashing"
+	"github.com/pradyotr/qpid/server/internal/live"
 	"github.com/pradyotr/qpid/server/internal/phone"
 	"github.com/pradyotr/qpid/server/internal/ratelimit"
 )
@@ -57,6 +58,7 @@ type Service struct {
 	DB      *pgxpool.Pool
 	Keys    *hashing.Keyring
 	Limiter *ratelimit.Limiter
+	Live    *live.Hub // may be nil
 }
 
 // Wish is how the API shows a wish. It holds no names and no numbers.
@@ -249,6 +251,10 @@ func (s *Service) MakeWish(ctx context.Context, userID, personRef string, phones
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return Result{}, err
+	}
+	if res.Matched {
+		s.Live.Send(userID, live.Event{Type: "match"})
+		s.Live.Send(otherUser, live.Event{Type: "match"})
 	}
 	return res, nil
 }

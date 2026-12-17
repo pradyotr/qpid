@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, AppState, FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AppState, FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert } from '../../lib/alert';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as Crypto from 'expo-crypto';
 import * as Haptics from 'expo-haptics';
 import { api, ApiError } from '../../lib/api';
 import * as db from '../../lib/db';
-import { additions, assemble, isMyTurn, markRead, sendEntry, shareLetters, strangerName, syncNotebooks, TooBigError } from '../../lib/notebooks';
+import { onNews } from '../../lib/live';
+import { additions, assemble, isMyTurn, markRead, reportBottle, sendEntry, shareLetters, strangerName, syncNotebooks, takeBack, TooBigError } from '../../lib/notebooks';
 import type { Note, Notebook as NotebookRow, NotebookEntry, Person } from '../../lib/types';
 import { useLetter } from '../../notes/useLetter';
 import { DEFAULT_STYLE, styleFor } from '../../notes/styles';
@@ -22,6 +24,11 @@ const MESSAGES: Record<string, string> = {
   not_your_turn: 'the bottle is already on its way to them.',
   rate_limited: "that's a lot of pages for one day. your page is safe here until tomorrow.",
 };
+
+/** After this long without an answer, you may throw the same letter to someone else. */
+const PATIENCE = 10 * 60_000;
+
+const goBack = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
 /** A notebook that two people write in: a bottle that goes back and forth, or the one you share with a match. */
 export default function SharedNotebook() {
@@ -41,7 +48,10 @@ export default function SharedNotebook() {
 
   const load = useCallback(async () => {
     const n = await db.getNotebook(id);
-    if (!n) return;
+    if (!n) {
+      if (count.current >= 0) goBack(); // it was open here, and now it is gone
+      return;
+    }
     const list = await db.entriesOf(id);
     if (list.length !== count.current) {
       count.current = list.length;
@@ -52,7 +62,7 @@ export default function SharedNotebook() {
       if (m) setPerson(await db.getPerson(m.personRef));
     }
     setBook(n);
-    await markRead(n);
+    if (AppState.currentState === 'active') await markRead(n);
   }, [id]);
 
   const refresh = useCallback(async () => {
@@ -67,13 +77,19 @@ export default function SharedNotebook() {
     const timer = setInterval(() => {
       if (AppState.currentState === 'active') refresh();
     }, 15_000);
-    return () => clearInterval(timer);
-  }, [refresh]);
+    const stop = onNews(() => {
+      load();
+    });
+    return () => {
+      stop();
+      clearInterval(timer);
+    };
+  }, [refresh, load]);
 
   const bottle = book?.kind === 'bottle';
   const first = person?.name.split(' ')[0] ?? 'them';
   const them = bottle ? `the ${strangerName(id)}` : first;
-  const base = useMemo(() => assemble(entries, them), [entries, them]);
+  const base = useMemo(() => assemble(entries, them, !bottle), [entries, them, bottle]);
   const letter = useLetter(`notebook:${id}`, writing ? base : null);
 
   if (!book) return <View style={{ flex: 1, backgroundColor: colors.cream }} />;
@@ -90,7 +106,8 @@ export default function SharedNotebook() {
       clientId.current = Crypto.randomUUID();
       await letter.finish();
       setWriting(false);
-      if (bottle) setTossed(true);
+      // If they are here, stay: their answer appears on this screen.
+      if (bottle && !book.peerHere) setTossed(true);
       else Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       await load();
     } catch (e) {
@@ -108,16 +125,35 @@ export default function SharedNotebook() {
       {
         text: 'something felt wrong (report)',
         style: 'destructive',
-        onPress: () => close(() => api.reportNotebook(id), "you won't meet them in a bottle again."),
+        onPress: () => askWhy(),
       },
     ]);
+
+  const askWhy = () => {
+    const report = (reason: string) => () =>
+      close(() => reportBottle(id, reason), "thank you for telling us. you won't meet them in a bottle again.");
+    Alert.alert('what was wrong?', 'the bottle drifts away, and qpid gets the key to read the pages in it. nobody else does.', [
+      { text: 'mean, threatening or sexual', onPress: report('mean, threatening or sexual') },
+      { text: 'something else', onPress: report('something else') },
+      { text: 'go back', style: 'cancel' },
+    ]);
+  };
+
+  const throwAgain = async () => {
+    try {
+      await takeBack(book);
+      router.replace('/bottle/new');
+    } catch (e) {
+      Alert.alert('hmm', e instanceof ApiError ? e.message : 'something went wrong');
+    }
+  };
 
   const close = async (call: () => Promise<void>, after?: string) => {
     try {
       await call();
       await db.putNotebook({ ...book, ended: true });
       if (after) Alert.alert('done', after);
-      router.back();
+      goBack();
     } catch (e) {
       Alert.alert('hmm', e instanceof ApiError ? e.message : 'something went wrong');
     }
@@ -126,7 +162,7 @@ export default function SharedNotebook() {
   if (tossed) {
     return (
       <View style={{ flex: 1 }}>
-        <BottleToss onDone={() => router.back()} />
+        <BottleToss onDone={() => setTossed(false)} />
         <View style={styles.away} pointerEvents="none">
           <Hand size={36} style={{ textAlign: 'center' }}>back to the {strangerName(id)}…</Hand>
         </View>
@@ -147,10 +183,18 @@ export default function SharedNotebook() {
             </>
           ) : (
             <>
-              <Pressable onPress={() => router.back()} hitSlop={12}>
+              <Pressable onPress={goBack} hitSlop={12}>
                 <Body soft>‹ back</Body>
               </Pressable>
-              <Text style={styles.title} numberOfLines={1}>{bottle ? them : `you & ${first}`}</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.title} numberOfLines={1}>{bottle ? them : `you & ${first}`}</Text>
+                {book.peerHere && (
+                  <View style={styles.here}>
+                    <View style={styles.hereDot} />
+                    <Text style={styles.hereText}>here now</Text>
+                  </View>
+                )}
+              </View>
               {bottle && !book.ended ? (
                 <Pressable onPress={goodbye} hitSlop={14} accessibilityLabel="let this bottle go">
                   <Body soft>•••</Body>
@@ -169,6 +213,7 @@ export default function SharedNotebook() {
             style={style}
             mode={writing && !sending ? mode : null}
             startAt={startAt}
+            photos={!bottle}
             placeholder={bottle ? 'write back to the sea…' : `write something for ${first}…`}
           />
         ) : (
@@ -198,8 +243,15 @@ export default function SharedNotebook() {
           ) : (
             <View style={styles.waiting}>
               <Bob tilt={20}><BottleArt size={20} /></Bob>
-              <Body soft>{book.entryCount > 1 ? "it's floating back to them" : "it's out at sea, looking for its person"}</Body>
+              <Body soft>
+                {book.peerHere
+                  ? "they're here now. if they write back, it appears on this page"
+                  : book.entryCount > 1 ? "it's floating back to them" : "it's out at sea, looking for its person"}
+              </Body>
             </View>
+          )}
+          {bottle && !book.ended && book.thrown && book.entryCount === 1 && !book.peerHere && Date.now() - Date.parse(book.updatedAt) > PATIENCE && (
+            <PillButton kind="ghost" label="no answer yet? throw it to someone else" onPress={throwAgain} style={{ paddingVertical: 8 }} />
           )}
           {writing && pages.some((p) => p.under) && mode === 'draw' && (
             <Text style={styles.tip}>you can doodle on the older pages too</Text>
@@ -290,9 +342,12 @@ function ShareSheet({ person, onClose, onShare }: { person: Person; onClose: () 
 }
 
 const styles = StyleSheet.create({
-  top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingHorizontal: 22, paddingVertical: 10, minHeight: 56 },
-  title: { flex: 1, textAlign: 'center', fontFamily: fonts.handBold, fontSize: 26, color: colors.ink },
-  bottom: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 14, gap: 8, minHeight: 64, justifyContent: 'center' },
+  top: { width: '100%', maxWidth: 620, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingHorizontal: 22, paddingVertical: 10, minHeight: 56 },
+  here: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: -2 },
+  hereDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#5E9B6B' },
+  hereText: { fontFamily: fonts.uiSemi, fontSize: 12.5, color: '#4C7F58' },
+  title: { textAlign: 'center', fontFamily: fonts.handBold, fontSize: 26, color: colors.ink },
+  bottom: { width: '100%', maxWidth: 560, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 10, paddingBottom: 14, gap: 8, minHeight: 64, justifyContent: 'center' },
   waiting: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 16 },
   tip: { fontFamily: fonts.ui, fontSize: 12, color: colors.inkSoft, textAlign: 'center' },
   empty: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10, paddingHorizontal: 34 },

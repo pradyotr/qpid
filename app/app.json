@@ -77,6 +77,13 @@
     },
     "extra": {
       "eas": {}
+    },
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "bundler": "metro",
+      "output": "single",
+      "name": "qpid",
+      "lang": "en"
     }
   }
 }

@@ -1,0 +1,27 @@
+# Serves the website, and passes the API on, so that both have the same address.
+{
+	admin off
+}
+:80 {
+	@server path /v1/* /admin /admin/* /healthz
+	handle @server {
+		reverse_proxy server:8080 {
+			flush_interval -1
+		}
+	}
+	handle {
+		encode gzip
+		root * /srv
+		header {
+			Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+			X-Content-Type-Options nosniff
+			Referrer-Policy no-referrer
+		}
+		@hashed path /_expo/static/* /assets/*
+		@page not path /_expo/static/* /assets/*
+		header @hashed Cache-Control "public, max-age=31536000, immutable"
+		header @page Cache-Control no-cache
+		try_files {path} /index.html
+		file_server
+	}
+}

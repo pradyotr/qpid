@@ -34,6 +34,7 @@ var (
 	ErrRateLimited  = errors.New("too many attempts, try again later")
 	ErrInvalidCode  = errors.New("that code is wrong or has expired")
 	ErrUnauthorized = errors.New("not signed in")
+	ErrBanned       = errors.New("this account was closed after a report")
 )
 
 // SMSSender delivers a one-time code. Production will use an SMS or WhatsApp OTP provider.
@@ -203,6 +204,13 @@ func (s *Service) signInPhone(ctx context.Context, tx pgx.Tx, ph []byte, platfor
 
 // openSession adds a session for out.UserID and puts its token in out.
 func openSession(ctx context.Context, tx pgx.Tx, out *Session, platform string) error {
+	var banned bool
+	if err := tx.QueryRow(ctx, "SELECT banned_at IS NOT NULL FROM users WHERE id = $1", out.UserID).Scan(&banned); err != nil {
+		return err
+	}
+	if banned {
+		return ErrBanned
+	}
 	token, tokenHash, err := newToken()
 	if err != nil {
 		return err
