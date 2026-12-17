@@ -247,7 +247,7 @@ function Diary() {
           ? `${sync.waiting} ${sync.waiting === 1 ? 'change is' : 'changes are'} still on the way.${sync.problem ? ` ${sync.problem}` : ''}`
           : 'all saved and locked. sign in on another device to read them there.'}
       </Body>
-      <PillButton kind="soft" label="sign out of this browser" onPress={leave} />
+      <PillButton kind="soft" label="sign out" onPress={leave} />
     </Card>
   );
 }

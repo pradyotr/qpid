@@ -26,7 +26,7 @@ export function Tips() {
           <HeartIcon size={17} color={colors.rose} />
           <Text style={styles.label}>help keep qpid afloat</Text>
         </View>
-        <Body>it's free, without ads. any amount is lovely.</Body>
+        <Body>it's free, without ads.</Body>
       </View>
       {upi && <Upi />}
       {world && <Link label={upi ? 'outside India? tip here' : 'leave a tip'} onPress={() => window.open(WORLD, '_blank', 'noopener')} />}
