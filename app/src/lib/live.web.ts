@@ -29,8 +29,10 @@ async function news(e: LiveEvent) {
   busy = false;
 }
 
+let source: EventSource | null = null;
+export const isLive = () => source?.readyState === EventSource.OPEN;
+
 export function goLive(): () => void {
-  let source: EventSource | null = null;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
 
@@ -57,6 +59,7 @@ export function goLive(): () => void {
     stopped = true;
     clearTimeout(retry);
     source?.close();
+    source = null;
     document.removeEventListener('visibilitychange', onShow);
   };
 }

@@ -231,14 +231,22 @@ func (s *Service) Authenticate(ctx context.Context, token string) (string, error
 	}
 	h := sha256.Sum256([]byte(token))
 	var userID string
+	var stale bool
 	err := s.DB.QueryRow(ctx, `
-		UPDATE sessions SET last_used_at = CASE
-			WHEN last_used_at < now() - interval '1 hour' THEN now() ELSE last_used_at END
-		WHERE token_hash = $1 RETURNING user_id::text`, h[:]).Scan(&userID)
+		SELECT user_id::text, last_used_at < now() - interval '1 hour' FROM sessions WHERE token_hash = $1`, h[:]).Scan(&userID, &stale)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", ErrUnauthorized
 	}
-	return userID, err
+	if err != nil {
+		return "", err
+	}
+	// This runs on every request, so write at most once an hour.
+	if stale {
+		if _, err := s.DB.Exec(ctx, "UPDATE sessions SET last_used_at = now() WHERE token_hash = $1", h[:]); err != nil {
+			return "", err
+		}
+	}
+	return userID, nil
 }
 
 // Logout deletes the session.

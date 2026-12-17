@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/pradyotr/qpid/server/internal/admin"
 	"github.com/pradyotr/qpid/server/internal/auth"
 	"github.com/pradyotr/qpid/server/internal/db"
@@ -26,6 +28,7 @@ import (
 type client struct {
 	t      *testing.T
 	h      http.Handler
+	db     *pgxpool.Pool
 	cookie *http.Cookie
 	header map[string]string
 }
@@ -60,7 +63,7 @@ func setup(t *testing.T) *client {
 		Matching: &matching.Service{DB: pool, Keys: keys, Limiter: l}, Notebooks: &notebook.Service{DB: pool, Limiter: l, Live: hub},
 		OpenAuth: true, SecureCookies: true,
 	}
-	return &client{t: t, h: s.Routes()}
+	return &client{t: t, h: s.Routes(), db: pool}
 }
 
 // another is a second browser on the same server.
@@ -234,4 +237,25 @@ func TestEditProfileAndLogout(t *testing.T) {
 		t.Fatal("the cookie is still there")
 	}
 	c.do(401, "GET", "/v1/me", nil)
+}
+
+func TestSessionRemembersWhenItWasUsed(t *testing.T) {
+	c := setup(t)
+	c.do(200, "POST", "/v1/auth/guest", obj{"adult": true, "platform": "web"})
+	age := func() (hours float64) {
+		t.Helper()
+		if err := c.db.QueryRow(context.Background(), "SELECT extract(epoch FROM now() - last_used_at)::float8 / 3600 FROM sessions").Scan(&hours); err != nil {
+			t.Fatal(err)
+		}
+		return hours
+	}
+	for _, x := range []struct{ before, after float64 }{{0.5, 0.5}, {2, 0}} { // a recent one is not written again
+		if _, err := c.db.Exec(context.Background(), "UPDATE sessions SET last_used_at = now() - make_interval(secs => $1)", x.before*3600); err != nil {
+			t.Fatal(err)
+		}
+		c.do(200, "GET", "/v1/me", nil)
+		if got := age(); got < x.after-0.1 || got > x.after+0.1 {
+			t.Errorf("last used %.1f h ago, then a request: %.1f h, want %.1f", x.before, got, x.after)
+		}
+	}
 }

@@ -5,5 +5,7 @@ export type LiveEvent = { type: 'notebook' | 'match' | 'presence' | 'sync'; ref?
 
 /** Calls you after new pages were fetched. Returns a function that stops it. */
 export const onNews = (_f: (events: LiveEvent[]) => void): (() => void) => () => {};
+/** Is the connection open? If not, a screen must look for news by itself. */
+export const isLive = (): boolean => false;
 /** Opens the connection. Returns a function that closes it. */
 export const goLive = (): (() => void) => () => {};

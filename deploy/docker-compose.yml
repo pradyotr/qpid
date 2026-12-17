@@ -39,7 +39,9 @@ services:
       QPID_SMS: log
       QPID_PUSH: log
       QPID_TRUST_PROXY: "true"
-    mem_limit: 128m
+      GOMEMLIMIT: 220MiB # collect garbage harder before the limit below stops the server
+    # Each open website tab takes about 50 KB here: room for about 4000.
+    mem_limit: 256m
     logging: *logging
     networks:
       default: {}

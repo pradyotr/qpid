@@ -7,7 +7,7 @@ import * as Crypto from 'expo-crypto';
 import * as Haptics from 'expo-haptics';
 import { api, ApiError } from '../../lib/api';
 import * as db from '../../lib/db';
-import { onNews } from '../../lib/live';
+import { isLive, onNews } from '../../lib/live';
 import { additions, assemble, bottleNames, isMyTurn, markRead, reportBottle, sendEntry, shareLetters, syncNotebooks, takeBack, TooBigError } from '../../lib/notebooks';
 import type { Note, Notebook as NotebookRow, NotebookEntry, Person } from '../../lib/types';
 import { useLetter } from '../../notes/useLetter';
@@ -71,10 +71,12 @@ export default function SharedNotebook() {
     await load();
   }, [load]);
 
-  // There may be no push, so look for new pages while the notebook is open.
+  // Look for new pages while the notebook is open. With a live connection this is only a backup, so every 2 minutes is enough.
   useEffect(() => {
     refresh();
+    let tick = 0;
     const timer = setInterval(() => {
+      if (isLive() && ++tick % 8) return;
       if (AppState.currentState === 'active') refresh();
     }, 15_000);
     const stop = onNews(() => {
