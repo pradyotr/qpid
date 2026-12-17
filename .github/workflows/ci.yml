@@ -58,3 +58,7 @@ jobs:
         run: |
           npx expo export --platform android --no-bytecode --output-dir "$RUNNER_TEMP/store"
           bash scripts/check-store-bundle.sh "$(find "$RUNNER_TEMP/store/_expo" -name '*.js')"
+      - name: The website builds, without the screens it doesn't have
+        env:
+          QPID_WEB: 1
+        run: npx expo export --platform web --output-dir "$RUNNER_TEMP/web"
