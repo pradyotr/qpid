@@ -240,11 +240,37 @@ export async function markRead(n: Notebook) {
 
 // ---------- names for strangers ----------
 
-const MOODS = ['sleepy', 'moonlit', 'salty', 'gentle', 'drifting', 'curious', 'starry', 'shy', 'golden', 'dreamy', 'misty', 'merry', 'quiet', 'wandering', 'cozy', 'brave'];
-const FRIENDS = ['otter', 'seahorse', 'gull', 'turtle', 'starfish', 'whale', 'puffin', 'jellyfish', 'pelican', 'seal', 'crab', 'dolphin', 'narwhal', 'octopus', 'penguin', 'clownfish'];
+// 64 of each: 4096 names. Changing a list renames every bottle.
+const MOODS = [
+  'sleepy', 'moonlit', 'gentle', 'drifting', 'curious', 'starry', 'shy', 'golden',
+  'dreamy', 'misty', 'merry', 'quiet', 'wandering', 'cozy', 'brave', 'sunny',
+  'breezy', 'bright', 'calm', 'cheerful', 'clever', 'dancing', 'dazzling', 'dewy',
+  'early', 'fluffy', 'friendly', 'giggly', 'glowing', 'happy', 'hopeful', 'humming',
+  'jolly', 'kind', 'lively', 'lucky', 'mellow', 'nimble', 'patient', 'peaceful',
+  'playful', 'polite', 'pearly', 'rosy', 'shiny', 'silver', 'singing', 'smiling',
+  'snowy', 'snug', 'soft', 'sparkly', 'splashy', 'steady', 'sunlit', 'tender',
+  'thoughtful', 'tiny', 'twinkly', 'velvet', 'warm', 'whistling', 'winking', 'witty',
+];
+const FRIENDS = [
+  'otter', 'seahorse', 'gull', 'turtle', 'starfish', 'puffin', 'jellyfish', 'pelican',
+  'seal', 'crab', 'dolphin', 'narwhal', 'octopus', 'penguin', 'clownfish', 'beluga',
+  'manatee', 'heron', 'sandpiper', 'tern', 'cormorant', 'albatross', 'kingfisher', 'flamingo',
+  'swan', 'duckling', 'goose', 'lobster', 'shrimp', 'prawn', 'cuttlefish', 'squid',
+  'nautilus', 'urchin', 'anemone', 'coral', 'oyster', 'scallop', 'cockle', 'limpet',
+  'periwinkle', 'conch', 'clam', 'mussel', 'barnacle', 'angelfish', 'butterflyfish', 'pufferfish',
+  'seabream', 'sardine', 'minnow', 'goby', 'guppy', 'koi', 'tetra', 'marlin',
+  'tuna', 'salmon', 'trout', 'stingray', 'dugong', 'walrus', 'plover', 'egret',
+];
 
-/** A nickname for a bottle friend, made from the bottle's random id. It says nothing about the person. */
-export function strangerName(id: string): string {
-  const hex = id.replace(/-/g, '');
-  return `${MOODS[parseInt(hex.slice(0, 2), 16) % MOODS.length]} ${FRIENDS[parseInt(hex.slice(2, 4), 16) % FRIENDS.length]}`;
+/**
+ * Nicknames for the two people in a bottle, made from the bottle's random id. They say nothing
+ * about the people. Each side has its own, and both see the same two: what you are called here
+ * is what the other one reads.
+ */
+export function bottleNames(n: Pick<Notebook, 'id' | 'thrown'>): { them: string; me: string } {
+  const at = (i: number) => parseInt(n.id.slice(i * 2, i * 2 + 2), 16) % 64; // the first 4 bytes of the id are random
+  const name = (mood: number, friend: number) => `${MOODS[mood]} ${FRIENDS[friend]}`;
+  const thrower = name(at(0), at(1));
+  const finder = name(at(2), at(1) === at(3) ? (at(3) + 1) % 64 : at(3)); // never the same animal twice
+  return n.thrown ? { them: finder, me: thrower } : { them: thrower, me: finder };
 }

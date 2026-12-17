@@ -5,7 +5,7 @@ import { router, useFocusEffect } from 'expo-router';
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withTiming } from 'react-native-reanimated';
 import * as db from '../lib/db';
 import { onNews } from '../lib/live';
-import { isMyTurn, isUnread, openBottle, strangerName, syncNotebooks } from '../lib/notebooks';
+import { bottleNames, isMyTurn, isUnread, openBottle, syncNotebooks } from '../lib/notebooks';
 import type { Notebook } from '../lib/types';
 import { Bob, BottleArt, Sea, sea } from '../components/Sea';
 import { Bell } from '../components/Notices';
@@ -158,7 +158,7 @@ function Bubble({ left, top, size, delay }: { left: `${number}%`; top: number; s
 function BottleRow({ bottle, onPress }: { bottle: Notebook; onPress: () => void }) {
   const unread = isUnread(bottle);
   const mine = isMyTurn(bottle);
-  const name = strangerName(bottle.id);
+  const name = bottleNames(bottle).them;
   const replied = bottle.entryCount > 1;
 
   const title = !replied && bottle.lastMine ? 'a bottle at sea' : `the ${name}`;

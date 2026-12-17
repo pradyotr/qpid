@@ -6,7 +6,7 @@ import Svg, { Path } from 'react-native-svg';
 import { api, type ServerNotification } from '../lib/api';
 import * as db from '../lib/db';
 import { onNews } from '../lib/live';
-import { isUnread, strangerName } from '../lib/notebooks';
+import { bottleNames, isUnread } from '../lib/notebooks';
 import type { Notebook } from '../lib/types';
 import { colors, fonts, radius, shadow } from '../theme';
 import { Body, Hand } from './ui';
@@ -14,7 +14,7 @@ import { Body, Hand } from './ui';
 /** What happened, in words. The server knows only that there is a new page. */
 function words(n: Notebook): string {
   if (n.entryCount <= 1) return 'a bottle washed up on your shore';
-  return `the ${strangerName(n.id)} wrote back`;
+  return `the ${bottleNames(n).them} wrote back`;
 }
 
 function ago(iso: string): string {

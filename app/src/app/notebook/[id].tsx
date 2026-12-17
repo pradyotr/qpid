@@ -8,7 +8,7 @@ import * as Haptics from 'expo-haptics';
 import { api, ApiError } from '../../lib/api';
 import * as db from '../../lib/db';
 import { onNews } from '../../lib/live';
-import { additions, assemble, isMyTurn, markRead, reportBottle, sendEntry, shareLetters, strangerName, syncNotebooks, takeBack, TooBigError } from '../../lib/notebooks';
+import { additions, assemble, bottleNames, isMyTurn, markRead, reportBottle, sendEntry, shareLetters, syncNotebooks, takeBack, TooBigError } from '../../lib/notebooks';
 import type { Note, Notebook as NotebookRow, NotebookEntry, Person } from '../../lib/types';
 import { useLetter } from '../../notes/useLetter';
 import { DEFAULT_STYLE, styleFor } from '../../notes/styles';
@@ -88,7 +88,8 @@ export default function SharedNotebook() {
 
   const bottle = book?.kind === 'bottle';
   const first = person?.name.split(' ')[0] ?? 'them';
-  const them = bottle ? `the ${strangerName(id)}` : first;
+  const names = bottle ? bottleNames(book) : null;
+  const them = names ? `the ${names.them}` : first;
   const base = useMemo(() => assemble(entries, them, !bottle), [entries, them, bottle]);
   const letter = useLetter(`notebook:${id}`, writing ? base : null);
 
@@ -164,7 +165,7 @@ export default function SharedNotebook() {
       <View style={{ flex: 1 }}>
         <BottleToss onDone={() => setTossed(false)} />
         <View style={styles.away} pointerEvents="none">
-          <Hand size={36} style={{ textAlign: 'center' }}>back to the {strangerName(id)}…</Hand>
+          <Hand size={36} style={{ textAlign: 'center' }}>back to {them}…</Hand>
         </View>
       </View>
     );
@@ -188,10 +189,11 @@ export default function SharedNotebook() {
               </Pressable>
               <View style={{ flex: 1 }}>
                 <Text style={styles.title} numberOfLines={1}>{bottle ? them : `you & ${first}`}</Text>
-                {book.peerHere && (
+                {names && (
                   <View style={styles.here}>
-                    <View style={styles.hereDot} />
-                    <Text style={styles.hereText}>here now</Text>
+                    {book.peerHere && <View style={styles.hereDot} />}
+                    {book.peerHere && <Text style={styles.hereText}>here now ·</Text>}
+                    <Text style={styles.me} numberOfLines={1}>you're the {names.me}</Text>
                   </View>
                 )}
               </View>
@@ -252,6 +254,9 @@ export default function SharedNotebook() {
           )}
           {bottle && !book.ended && book.thrown && book.entryCount === 1 && !book.peerHere && Date.now() - Date.parse(book.updatedAt) > PATIENCE && (
             <PillButton kind="ghost" label="no answer yet? throw it to someone else" onPress={throwAgain} style={{ paddingVertical: 8 }} />
+          )}
+          {bottle && !writing && !book.ended && book.entryCount === 1 && (
+            <Text style={styles.tip}>nobody knows names here, so qpid made some up</Text>
           )}
           {writing && pages.some((p) => p.under) && mode === 'draw' && (
             <Text style={styles.tip}>you can doodle on the older pages too</Text>
@@ -346,6 +351,7 @@ const styles = StyleSheet.create({
   here: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: -2 },
   hereDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#5E9B6B' },
   hereText: { fontFamily: fonts.uiSemi, fontSize: 12.5, color: '#4C7F58' },
+  me: { fontFamily: fonts.ui, fontSize: 12.5, color: '#75665E', flexShrink: 1 },
   title: { textAlign: 'center', fontFamily: fonts.handBold, fontSize: 26, color: colors.ink },
   bottom: { width: '100%', maxWidth: 560, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 10, paddingBottom: 14, gap: 8, minHeight: 64, justifyContent: 'center' },
   waiting: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 16 },
