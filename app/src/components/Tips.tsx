@@ -5,6 +5,7 @@ import Svg, { Path, Rect } from 'react-native-svg';
 import qrcode from 'qrcode-generator';
 import { colors, fonts, radius } from '../theme';
 import { Link } from './Form';
+import { HeartIcon } from './Heart';
 import { Body, Card, PillButton } from './ui';
 
 const UPI_ID = process.env.EXPO_PUBLIC_UPI_ID ?? '';
@@ -19,10 +20,13 @@ const UPI_LINK = `upi://pay?pa=${encodeURIComponent(UPI_ID).replace('%40', '@')}
 export function Tips() {
   if (!upi && !world) return null;
   return (
-    <Card style={{ gap: 14 }}>
-      <View style={{ gap: 6 }}>
-        <Text style={styles.label}>keep qpid afloat</Text>
-        <Body>qpid is free, without ads. if it brought you something good, you can help to pay for the server. any amount is lovely.</Body>
+    <Card style={styles.card}>
+      <View style={{ gap: 4 }}>
+        <View style={styles.title}>
+          <HeartIcon size={17} color={colors.rose} />
+          <Text style={styles.label}>help keep qpid afloat</Text>
+        </View>
+        <Body>it's free, without ads. any amount is lovely.</Body>
       </View>
       {upi && <Upi />}
       {world && <Link label={upi ? 'outside India? tip here' : 'leave a tip'} onPress={() => window.open(WORLD, '_blank', 'noopener')} />}
@@ -36,23 +40,31 @@ function Upi() {
   const copy = () =>
     navigator.clipboard.writeText(UPI_ID).then(
       () => setCopied(true),
-      () => {}, // the ID can be selected by hand
+      () => window.prompt('the UPI ID:', UPI_ID), // no permission to copy
     );
-  return (
-    // On a phone the buttons come first: the QR code is there for a friend's phone.
-    <View style={[styles.upi, phone && { flexDirection: 'column-reverse', flexWrap: 'nowrap', alignItems: 'stretch' }]}>
-      <View style={[styles.qr, phone && { alignSelf: 'center' }]}>
-        <Qr text={UPI_LINK} size={176} />
-      </View>
-      <View style={[styles.side, phone && styles.sidePhone]}>
-        <Body>{phone ? 'in India, pay with any UPI app:' : 'in India, scan this with any UPI app, or pay to:'}</Body>
-        <View>
-          <Text selectable style={styles.id}>{UPI_ID}</Text>
-          <Text style={styles.small}>your app shows the name {UPI_NAME}</Text>
+  // On a phone the buttons come first: the QR code is there for a friend's phone.
+  if (phone) {
+    return (
+      <View style={{ gap: 14 }}>
+        <View style={styles.buttons}>
+          <PillButton label="open UPI app" onPress={() => window.location.assign(UPI_LINK)} style={styles.half} />
+          <PillButton kind="soft" label={copied ? 'copied ✓' : 'copy UPI ID'} onPress={copy} style={styles.half} />
         </View>
-        {phone && <PillButton label="open my UPI app" onPress={() => window.location.assign(UPI_LINK)} style={styles.button} />}
-        <PillButton kind="soft" label={copied ? 'copied ✓' : 'copy the UPI ID'} onPress={copy} style={styles.button} />
-        {phone && <Text style={styles.small}>if your app doesn't open or refuses, copy the ID and pay to it in the app.</Text>}
+        <Text style={styles.small}>app didn't open? copy the ID and pay to it there.</Text>
+        <View style={[styles.qr, { alignSelf: 'center' }]}>
+          <Qr text={UPI_LINK} size={176} />
+        </View>
+      </View>
+    );
+  }
+  return (
+    <View style={styles.upi}>
+      <View style={styles.qr}>
+        <Qr text={UPI_LINK} size={148} />
+      </View>
+      <View style={styles.side}>
+        <Body>in India, scan this with any UPI app</Body>
+        <PillButton kind="soft" label={copied ? 'copied ✓' : 'copy UPI ID'} onPress={copy} style={styles.one} />
       </View>
     </View>
   );
@@ -73,7 +85,7 @@ function Qr({ text, size }: { text: string; size: number }) {
   const all = n + quiet * 2;
   const px = all * Math.ceil(size / all); // whole pixels for each square, or thin lines show between them
   return (
-    <View role="img" aria-label={`QR code to pay to ${UPI_ID}`}>
+    <View role="img" aria-label="QR code to pay by UPI">
       <Svg width={px} height={px} viewBox={`${-quiet} ${-quiet} ${all} ${all}`}>
         <Rect x={-quiet} y={-quiet} width={all} height={all} fill="#FFFFFF" />
         <Path d={d} fill={colors.ink} />
@@ -83,12 +95,15 @@ function Qr({ text, size }: { text: string; size: number }) {
 }
 
 const styles = StyleSheet.create({
+  // A little warmer than the other cards.
+  card: { gap: 14, backgroundColor: '#FFF4F1', borderWidth: 1.5, borderColor: colors.blush },
+  title: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   label: { fontFamily: fonts.uiBold, fontSize: 15, color: colors.ink },
   upi: { flexDirection: 'row', flexWrap: 'wrap', gap: 18, alignItems: 'center' },
-  qr: { borderRadius: radius.m, overflow: 'hidden', borderWidth: 1, borderColor: colors.line },
-  side: { flexGrow: 1, flexBasis: 190, gap: 10 },
-  sidePhone: { flexBasis: 'auto' },
-  id: { fontFamily: fonts.uiBold, fontSize: 17, color: colors.ink },
-  small: { fontFamily: fonts.ui, fontSize: 13, lineHeight: 18, color: '#6F6058' },
-  button: { paddingVertical: 12, paddingHorizontal: 18 },
+  qr: { borderRadius: radius.m, overflow: 'hidden', borderWidth: 1, borderColor: colors.blush },
+  side: { flexGrow: 1, flexBasis: 170, gap: 12 },
+  buttons: { flexDirection: 'row', gap: 10 },
+  one: { paddingVertical: 12 },
+  half: { flex: 1, paddingVertical: 12, paddingHorizontal: 8 },
+  small: { fontFamily: fonts.ui, fontSize: 13, lineHeight: 18, color: '#6F6058', textAlign: 'center' },
 });
