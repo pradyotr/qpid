@@ -25,6 +25,7 @@ type Config struct {
 	ResendKey       string // QPID_RESEND_KEY
 	TurnstileKey    string // QPID_TURNSTILE_SITE_KEY and QPID_TURNSTILE_SECRET: the bot check. Production needs both
 	TurnstileSecret string
+	SecureCookies   bool // always in production. In the lab: QPID_SECURE_COOKIES=on, for a test server with HTTPS
 	TrustProxy      bool // QPID_TRUST_PROXY: read the client IP from X-Forwarded-For
 }
 
@@ -53,11 +54,13 @@ func Load() (Config, error) {
 		}
 		c.PepperCurrent = n
 	}
+	c.SecureCookies = os.Getenv("QPID_SECURE_COOKIES") == "on"
 	// Production is the default, so that a server with a missing setting stops instead of running open.
 	switch v := env("QPID_ENV", "production"); v {
 	case "lab":
 		c.Lab, c.Bottles = true, true
 	case "production":
+		c.SecureCookies = true
 		c.Bottles = os.Getenv("QPID_BOTTLES") == "on"
 		if c.Auth != "otp" {
 			return c, errors.New(`QPID_AUTH must be "otp" in production. For a test server, set QPID_ENV=lab`)

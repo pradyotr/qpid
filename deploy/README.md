@@ -1,23 +1,24 @@
-# The lab (test) server on Google Cloud
+# The test server on Google Cloud
 
-This server is for the qpid lab app only. For the published app see `RELEASING.md` and `production/`.
+It serves two things: the **website** at https://qpid.8-231-143-10.sslip.io, and the API of the **qpid lab** phone app under a secret
+path. They share one database. For the real thing see `production/README.md`.
 
-qpid shares the e2-micro VM `ancient-replay-viewer` (us-west1-b) with the Ancient backend.
+qpid shares the e2-micro VM `ancient-replay-viewer` (us-west1-b, 1 GB of memory) with the Ancient backend.
 
 - Files on the VM: `~/qpid/docker-compose.yml` (a copy of the one here) and `~/qpid/.env`.
-- `.env` holds `DB_PASSWORD`, `QPID_PEPPERS` and `PATH_SECRET`. It exists only on the VM.
-  **If the pepper is lost, no stored phone hash can be matched again.**
-- TLS: the Caddy container in `~/ancient` serves `qpid.8-231-143-10.sslip.io` (site block at the end of
-  `~/ancient/Caddyfile`). It forwards only `/<PATH_SECRET>/*` to qpid. Everything else gets a 404.
-  If you replace that Caddyfile from the Ancient repo, add the qpid block again.
-- Server address for the app: `https://qpid.8-231-143-10.sslip.io/<PATH_SECRET>`.
-- The server runs with `QPID_AUTH=open`. Anyone who has the full address can sign in as any number.
-  This repo is public, so never commit the address or build it into the public CI artifacts.
+- `.env` holds `DB_PASSWORD`, `QPID_PEPPERS`, `PATH_SECRET` and `QPID_ADMIN_PASSWORD`. It exists only on the VM.
+  **If the pepper is lost, no account can be found again.**
+- The Caddy container in `~/ancient` does HTTPS. The qpid block at the end of `~/ancient/Caddyfile` is `qpid.caddy` from here, with the
+  real secret. If you replace that Caddyfile from the Ancient repo, add the block again.
+- Address for the phone app: `https://qpid.8-231-143-10.sslip.io/<PATH_SECRET>`. Anyone who has it can sign in as any number
+  (`QPID_AUTH=open`). This repo is public, so never commit it or build it into the public CI artifacts.
+- It is for testing: the bot check lets everyone in, email codes are only in the server log, and the legal pages say "Draft".
 
-## Update the server
+## Update it
 
-1. Build: `docker build --platform linux/amd64 -t qpid-server:latest server`
-2. Copy: `docker save qpid-server:latest | gzip | <ssh to the VM> 'gunzip | sudo docker load'`
-3. If `deploy/docker-compose.yml` changed, copy it to `~/qpid/` too. It must contain `QPID_ENV: lab`:
-   without it the server starts as production and refuses `QPID_AUTH=open`.
-4. On the VM: `cd ~/qpid && sudo docker compose up -d`
+1. Build: `docker build --platform linux/amd64 -t qpid-server:latest server` and
+   `docker build --platform linux/amd64 -t qpid-web:latest -f app/web/Dockerfile app`
+2. Copy: `docker save qpid-server:latest qpid-web:latest | gzip | <ssh to the VM> 'gunzip | sudo docker load'`
+3. If `docker-compose.yml` changed, copy it to `~/qpid/` too. It must contain `QPID_ENV: lab`.
+4. On the VM, in `~/qpid`: back up with `sudo docker compose exec -T db pg_dump -U qpid qpid </dev/null | gzip > backup-$(date +%F-%H%M).sql.gz`,
+   then `sudo docker compose up -d`

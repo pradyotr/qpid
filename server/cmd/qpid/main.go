@@ -121,7 +121,7 @@ func run() error {
 			TrustProxy:    cfg.TrustProxy,
 			OpenAuth:      cfg.Auth == "open",
 			Bots:          botcheck.New(cfg.TurnstileKey, cfg.TurnstileSecret),
-			SecureCookies: !cfg.Lab,
+			SecureCookies: cfg.SecureCookies,
 		}).Routes(),
 		ReadHeaderTimeout: 5 * time.Second,
 		// Long enough for a page with photos on a slow phone connection.

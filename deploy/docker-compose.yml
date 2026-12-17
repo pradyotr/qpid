@@ -1,5 +1,5 @@
 # qpid on the shared Google Cloud VM (e2-micro, 1 GB RAM). See deploy/README.md.
-# Caddy from ~/ancient terminates TLS and reaches this server over the ancient_default network.
+# Caddy from ~/ancient terminates TLS and reaches both containers over the ancient_default network. Its rules: qpid.caddy
 name: qpid
 
 x-logging: &logging
@@ -33,11 +33,17 @@ services:
     environment:
       QPID_DATABASE_URL: postgres://qpid:${DB_PASSWORD:?}@db:5432/qpid?sslmode=disable
       QPID_PEPPERS: ${QPID_PEPPERS:?}
-      # TESTING ONLY: no OTP. Caddy serves the API only under the secret path in .env.
+      # TESTING ONLY: no OTP. qpid.caddy lets phone sign-in through only under the secret path in .env.
       QPID_AUTH: open
       QPID_ENV: lab
       QPID_SMS: log
       QPID_PUSH: log
+      QPID_MAIL: log # email codes are in the log: sudo docker compose logs server | grep EMAIL
+      QPID_SECURE_COOKIES: "on"
+      QPID_ADMIN_PASSWORD: ${QPID_ADMIN_PASSWORD:?}
+      # Cloudflare's test keys: the bot check lets everyone in.
+      QPID_TURNSTILE_SITE_KEY: 1x00000000000000000000AA
+      QPID_TURNSTILE_SECRET: 1x0000000000000000000000000000000AA
       QPID_TRUST_PROXY: "true"
       GOMEMLIMIT: 220MiB # collect garbage harder before the limit below stops the server
     # Each open website tab takes about 50 KB here: room for about 4000.
@@ -47,6 +53,18 @@ services:
       default: {}
       ancient:
         aliases: [qpid]
+
+  # The website's files. The API requests don't pass through it.
+  web:
+    image: qpid-web:latest
+    pull_policy: never
+    restart: unless-stopped
+    environment: { GOMEMLIMIT: 80MiB }
+    mem_limit: 128m
+    logging: *logging
+    networks:
+      ancient:
+        aliases: [qpid-web]
 
 networks:
   ancient:

@@ -1,0 +1,24 @@
+# The qpid part of ~/ancient/Caddyfile on the test server. PATH_SECRET stands for the value in ~/qpid/.env.
+qpid.8-231-143-10.sslip.io {
+	header X-Robots-Tag noindex
+
+	# The lab app on a phone: everything, with phone sign-in that asks for no code.
+	handle_path /PATH_SECRET/* {
+		reverse_proxy qpid:8080
+	}
+
+	# The website. Phone sign-in must stay closed here: it would let anyone in as any number.
+	@phone path /v1/auth/open* /v1/auth/otp*
+	handle @phone {
+		respond 404
+	}
+	@api path /v1/* /admin /admin/* /healthz
+	handle @api {
+		reverse_proxy qpid:8080 {
+			flush_interval -1
+		}
+	}
+	handle {
+		reverse_proxy qpid-web:80
+	}
+}
