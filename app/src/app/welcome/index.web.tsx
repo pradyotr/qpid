@@ -3,6 +3,7 @@ import { ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native'
 import { router } from 'expo-router';
 import { ApiError } from '../../lib/api';
 import { useSession } from '../../lib/session.web';
+import { Agree } from '../../components/Legal';
 import { BotCheckError, useBotCheck } from '../../components/BotCheck';
 import { Bob, BottleArt, Sea, sea } from '../../components/Sea';
 import { Body, Card, Hand, PillButton } from '../../components/ui';
@@ -56,6 +57,7 @@ export default function Welcome() {
           <PillButton kind="soft" label={busy ? 'opening…' : 'go in as a guest'} onPress={enter} disabled={busy} />
           {!!error && <Body style={{ color: colors.wax }}>{error}</Body>}
           {bots.view}
+          <Agree />
         </Card>
       </View>
     </ScrollView>

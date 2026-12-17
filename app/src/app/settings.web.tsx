@@ -68,6 +68,10 @@ export default function Settings() {
           • if one of you reports a bottle, qpid can read the pages in it.
         </Body>
       </Card>
+      <View style={{ flexDirection: 'row', gap: 20 }}>
+        <Link label="terms" onPress={() => router.push('/terms')} />
+        <Link label="privacy policy" onPress={() => router.push('/privacy')} />
+      </View>
       <Tips />
       <PillButton kind="danger" label={me.profile ? 'delete my account & letters' : 'leave & delete everything'} onPress={remove} />
     </FormPage>

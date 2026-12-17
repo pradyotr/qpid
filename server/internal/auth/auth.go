@@ -70,7 +70,7 @@ func (s *Service) StartOTP(ctx context.Context, e164, ip string) error {
 		n   int
 	}{
 		{"otp:phone:" + hex.EncodeToString(ph), otpPerPhone},
-		{"otp:ip:" + ip, otpPerIP},
+		{"otp:net:" + s.NetKey(ip), otpPerIP},
 	} {
 		ok, err := s.Limiter.Allow(ctx, lim.key, lim.n, time.Hour)
 		if err != nil {

@@ -75,7 +75,7 @@ func (s *Service) StartEmail(ctx context.Context, userID, address, ip string) er
 	for _, l := range []struct {
 		key string
 		n   int
-	}{{"email:user:" + userID, emailPerUser}, {"email:net:" + Network(ip), emailPerNet}, {"email:to:" + hex.EncodeToString(h), emailPerEmail}} {
+	}{{"email:user:" + userID, emailPerUser}, {"email:net:" + s.NetKey(ip), emailPerNet}, {"email:to:" + hex.EncodeToString(h), emailPerEmail}} {
 		if err := s.allow(ctx, l.key, l.n, time.Hour); err != nil {
 			return err
 		}

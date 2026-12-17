@@ -60,11 +60,14 @@ The website ships before the store app. It uses the same Expo code (react-native
 - **Email** (`auth/email.go`, `mailer`): a 6-digit code raises a profile to 3 wishes and 30 days. Only a keyed hash of the address is
   stored, so qpid can't write to people later. In the lab the code is in the server log (`DEV EMAIL`). It can't reset a password.
 - **Pictures from Safari:** it can't make WebP, so `webp.web.ts` does it. Always use `canvasToWebp`, never `toDataURL`, for stickers.
+- **Legal pages:** `app/src/app/terms.tsx` and `privacy.tsx`. They must stay true: change them when the server stores, logs or sends
+  something new. No network address is stored, only `auth.NetKey`. They promise: an answer in 24 hours and a solution in 7 days,
+  backups gone after 14 days, 30 days' notice before closing.
 - **Money:** free, no ads. Planned: tips (`TIP_URL_INDIA`, `TIP_URL_WORLD` build args), style packs, later a subscription. Never sell
   wishes or "who wrote to you".
 - **Web code:** `*.web.ts(x)` files replace their neighbours. Both must have the same ending, or Metro picks the wrong one.
   Screens in `src/app/*.web.tsx`, `join.tsx` and `login.tsx` are only in builds with `QPID_WEB=1`. Screens take their width from `usePane`. In screens that the website uses, `Alert` comes from `lib/alert`.
-- Order: accounts, live bottles, moderation, guest web UI, profiles, letters, search, sync, bot check, bans, email (all done) → terms and privacy policy, production server → launch. Instagram later, by a code in a DM.
+- Order: accounts, live bottles, moderation, guest web UI, profiles, letters, search, sync, bot check, bans, email, terms and privacy policy (all done) → production server → launch. Instagram later, by a code in a DM.
 
 ## Notebooks (decided 2026-12-15)
 - A letter is a list of pages (`Page`: body, strokes, stickers). Positions are divided by the page width.

@@ -88,7 +88,7 @@ func (s *Server) Routes() http.Handler {
 	s.liveRoutes(mux)
 	s.profileRoutes(mux)
 	if s.Admin != nil {
-		s.Admin.ClientIP = s.clientIP
+		s.Admin.Network = func(r *http.Request) string { return s.Auth.NetKey(s.clientIP(r)) }
 		s.Admin.Routes(mux)
 	}
 

@@ -32,7 +32,7 @@ type Admin struct {
 	Live     *live.Hub
 	Limiter  *ratelimit.Limiter
 	Password string
-	ClientIP func(*http.Request) string
+	Network  func(*http.Request) string // a key for the limit on tries
 }
 
 // Routes adds the pages.
@@ -50,7 +50,7 @@ func (a *Admin) Routes(mux *http.ServeMux) {
 func (a *Admin) guard(h http.HandlerFunc) http.Handler {
 	want := sha256.Sum256([]byte(a.Password))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ok, err := a.Limiter.Allow(r.Context(), "admin:"+a.ClientIP(r), 300, time.Hour)
+		ok, err := a.Limiter.Allow(r.Context(), "admin:"+a.Network(r), 300, time.Hour)
 		if err != nil || !ok {
 			http.Error(w, "too many requests", http.StatusTooManyRequests)
 			return

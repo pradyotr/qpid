@@ -74,7 +74,7 @@ func (s *Service) Guest(ctx context.Context, platform, ip string) (Session, erro
 	if err := s.guestsAllowed(ctx, ip); err != nil {
 		return Session{}, err
 	}
-	if err := s.allow(ctx, "new:ip:"+ip, newPerIP, time.Hour); err != nil {
+	if err := s.allow(ctx, "new:net:"+s.NetKey(ip), newPerIP, time.Hour); err != nil {
 		return Session{}, err
 	}
 	out := Session{NewUser: true}
@@ -97,7 +97,7 @@ func (s *Service) SignUp(ctx context.Context, userID string, in NewProfile, ip s
 	if err != nil {
 		return Session{}, err
 	}
-	if err := s.allow(ctx, "new:ip:"+ip, newPerIP, time.Hour); err != nil {
+	if err := s.allow(ctx, "new:net:"+s.NetKey(ip), newPerIP, time.Hour); err != nil {
 		return Session{}, err
 	}
 	out := Session{UserID: userID, NewUser: userID == ""}
@@ -155,7 +155,7 @@ func (s *Service) find(ctx context.Context, username, ip string, wrong error) (c
 	if err != nil {
 		return c, wrong
 	}
-	if err := s.allow(ctx, "login:"+username+":"+ip, loginPerUserIP, 15*time.Minute); err != nil {
+	if err := s.allow(ctx, "login:"+username+":"+s.NetKey(ip), loginPerUserIP, 15*time.Minute); err != nil {
 		return c, err
 	}
 	if err := s.allow(ctx, "login:"+username, loginPerUser, time.Hour); err != nil {

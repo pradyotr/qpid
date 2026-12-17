@@ -82,6 +82,7 @@ func run() error {
 		mail = mailer.NewResend(cfg.ResendKey, cfg.MailFrom)
 	}
 
+	accounts := &auth.Service{DB: pool, Keys: keys, SMS: sms, Mail: mail, Limiter: limiter}
 	hub := live.New()
 	books := &notebook.Service{DB: pool, Keys: keys, Limiter: limiter, NoBottles: !cfg.Lab, Live: hub}
 	hub.OnChange = func(userID string, here bool) {
@@ -92,11 +93,24 @@ func run() error {
 		}
 	}
 
+	go func() {
+		for {
+			if err := accounts.ForgetOld(ctx); err != nil && ctx.Err() == nil {
+				slog.Error("forget old", "err", err)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(time.Hour):
+			}
+		}
+	}()
+
 	srv := &http.Server{
 		Addr: cfg.Addr,
 		Handler: (&api.Server{
 			DB:            pool,
-			Auth:          &auth.Service{DB: pool, Keys: keys, SMS: sms, Mail: mail, Limiter: limiter},
+			Auth:          accounts,
 			Matching:      &matching.Service{DB: pool, Keys: keys, Limiter: limiter, Live: hub},
 			Notebooks:     books,
 			Live:          hub,

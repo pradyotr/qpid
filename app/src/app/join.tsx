@@ -5,6 +5,7 @@ import { router } from 'expo-router';
 import { api, ApiError } from '../lib/api';
 import { useMe, useSession } from '../lib/session.web';
 import { Field, FormPage, Link, RecoveryCode } from '../components/Form';
+import { Agree } from '../components/Legal';
 import { BotCheckError, useBotCheck } from '../components/BotCheck';
 import { Body, Hand, PillButton } from '../components/ui';
 import { colors } from '../theme';
@@ -65,6 +66,7 @@ export default function Join() {
       <Field label="your name" value={name} onChangeText={setName} maxLength={40} autoCapitalize="words" autoComplete="name" hint="use the name your friends know" />
       <Field label="username" value={username} onChangeText={(t) => setUsername(t.toLowerCase().replace(/[^a-z0-9._]/g, ''))} maxLength={24} autoComplete="username" hint="letters, numbers, dots and underscores. you can't change it later" />
       <Field label="password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="new-password" hint="at least 10 characters. it also locks your letters" onSubmitEditing={go} />
+      <Agree />
       <PillButton label={busy ? 'making your profile…' : 'make my profile'} onPress={go} disabled={!ready || busy} />
       {!!error && <Body style={{ color: colors.wax }}>{error}</Body>}
       {bots.view}

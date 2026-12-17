@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -33,6 +34,7 @@ type client struct {
 	h      http.Handler
 	db     *pgxpool.Pool
 	inbox  *inbox
+	auth   *auth.Service
 	cookie *http.Cookie
 	header map[string]string
 }
@@ -70,7 +72,7 @@ func setupWith(t *testing.T, bots *botcheck.Checker) *client {
 		Vault:    &vault.Service{DB: pool, Limiter: l, Live: hub},
 		OpenAuth: true, SecureCookies: true, Bots: bots,
 	}
-	return &client{t: t, h: s.Routes(), db: pool, inbox: box}
+	return &client{t: t, h: s.Routes(), db: pool, inbox: box, auth: s.Auth}
 }
 
 // inbox keeps the last email, or fails.
@@ -222,6 +224,28 @@ func TestBotCheck(t *testing.T) {
 	l.code(401, "bad_login", "POST", "/v1/auth/login", with(login("priya", 2), "person"))
 	l.do(200, "POST", "/v1/auth/login", with(login("priya", 1), "person"))
 	l.do(200, "POST", "/v1/auth/login", login("guesty", 1)) // others are not affected
+}
+
+func TestNoAddressIsStored(t *testing.T) {
+	c := setup(t)
+	c.do(200, "POST", "/v1/auth/guest", obj{"platform": "web"})
+	c.member("priya", "P")
+	c.another().code(401, "bad_login", "POST", "/v1/auth/login", login("priya", 2))
+	var all string
+	if err := c.db.QueryRow(t.Context(), "SELECT string_agg(key, ' ') FROM rate_limits").Scan(&all); err != nil || strings.Contains(all, "192.0.2.1") {
+		t.Fatalf("an address is in the rate limits: %s %v", all, err)
+	}
+	if _, err := c.db.Exec(t.Context(), "UPDATE rate_limits SET window_start = now() - interval '3 days'"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.auth.ForgetOld(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	var left int
+	c.db.QueryRow(t.Context(), "SELECT count(*) FROM rate_limits").Scan(&left) //nolint:errcheck
+	if left != 0 {
+		t.Fatalf("%d old rows are left", left)
+	}
 }
 
 func TestVerifyEmail(t *testing.T) {

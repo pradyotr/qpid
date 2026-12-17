@@ -32,7 +32,7 @@ export default function RootLayout() {
 }
 
 /** These take the whole screen, without the side bar. */
-const ALONE = /^\/(join|login|match\/|bottle\/)/;
+const ALONE = /^\/(join|login|terms|privacy|match\/|bottle\/)/;
 
 function Navigator() {
   const { session } = useSession();
@@ -77,6 +77,8 @@ function Navigator() {
             </Stack.Protected>
             <Stack.Screen name="join" />
             <Stack.Screen name="login" />
+            <Stack.Screen name="terms" />
+            <Stack.Screen name="privacy" />
           </Stack>
         </Pane>
       </View>

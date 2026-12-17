@@ -33,13 +33,13 @@ const (
 	failsPerIP   = 10
 )
 
-func failKeys(username, ip string) (user, addr string) {
+func (s *Server) failKeys(username, ip string) (user, addr string) {
 	if clean, err := account.CleanUsername(username); err == nil {
 		username = clean
 	} else {
 		username = "?" // not a username, so don't fill the table with them
 	}
-	return "fail:user:" + username, "fail:ip:" + ip
+	return "fail:user:" + username, "fail:net:" + s.Auth.NetKey(ip)
 }
 
 // checkAfterFails asks for a bot check only when someone seems to be guessing.
@@ -47,7 +47,7 @@ func (s *Server) checkAfterFails(r *http.Request, username, token string) error 
 	if s.Bots == nil {
 		return nil
 	}
-	user, addr := failKeys(username, s.clientIP(r))
+	user, addr := s.failKeys(username, s.clientIP(r))
 	byUser, err := s.Auth.Limiter.Count(r.Context(), user, time.Hour)
 	if err != nil {
 		return err
@@ -66,7 +66,7 @@ func (s *Server) countFail(r *http.Request, username string, err error) {
 	if !errors.Is(err, auth.ErrBadLogin) && !errors.Is(err, auth.ErrBadRecovery) {
 		return
 	}
-	user, addr := failKeys(username, s.clientIP(r))
+	user, addr := s.failKeys(username, s.clientIP(r))
 	for _, k := range []string{user, addr} {
 		if _, err := s.Auth.Limiter.Allow(r.Context(), k, 1, time.Hour); err != nil {
 			slog.Error("count fail", "err", err)

@@ -25,9 +25,9 @@ export function Link({ label, onPress, color = colors.ink }: { label: string; on
 }
 
 /** A narrow page for a form, centred on a wide screen. */
-export function FormPage({ children }: { children: ReactNode }) {
+export function FormPage({ children, wide }: { children: ReactNode; wide?: boolean }) {
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: colors.cream }} contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
+    <ScrollView style={{ flex: 1, backgroundColor: colors.cream }} contentContainerStyle={[styles.page, wide && { maxWidth: 680 }]} keyboardShouldPersistTaps="handled">
       {children}
     </ScrollView>
   );

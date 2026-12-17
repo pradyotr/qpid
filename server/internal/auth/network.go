@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"net/netip"
 )
@@ -27,6 +28,27 @@ func Network(ip string) string {
 	return p.String()
 }
 
+// NetKey stands for a network in the keys of the rate limits, so that no address is ever stored.
+func (s *Service) NetKey(ip string) string {
+	return hex.EncodeToString(s.Keys.Net(Network(ip))[:16])
+}
+
+// ForgetOld deletes what is no longer needed. The server runs it every hour.
+func (s *Service) ForgetOld(ctx context.Context) error {
+	for _, sql := range []string{
+		"DELETE FROM rate_limits WHERE window_start < now() - interval '2 days'",
+		"DELETE FROM banned_nets WHERE until < now()",
+		"UPDATE sessions SET net_hash = NULL WHERE net_hash IS NOT NULL AND net_at < now() - interval '30 days'",
+		"DELETE FROM email_codes WHERE expires_at < now()",
+		"DELETE FROM otp_codes WHERE expires_at < now()",
+	} {
+		if _, err := s.DB.Exec(ctx, sql); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // SeenFrom remembers the network of a session, for the case that this person is banned later.
 func (s *Service) SeenFrom(ctx context.Context, userID, ip string) error {
 	network := Network(ip)
@@ -39,18 +61,9 @@ func (s *Service) SeenFrom(ctx context.Context, userID, ip string) error {
 	return err
 }
 
-// guestsAllowed also forgets what is too old.
 func (s *Service) guestsAllowed(ctx context.Context, ip string) error {
-	for _, sql := range []string{
-		"DELETE FROM banned_nets WHERE until < now()",
-		"UPDATE sessions SET net_hash = NULL WHERE net_hash IS NOT NULL AND net_at < now() - interval '30 days'",
-	} {
-		if _, err := s.DB.Exec(ctx, sql); err != nil {
-			return err
-		}
-	}
 	var paused bool
-	if err := s.DB.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM banned_nets WHERE net_hash = $1)", s.Keys.Net(Network(ip))).Scan(&paused); err != nil {
+	if err := s.DB.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM banned_nets WHERE net_hash = $1 AND until > now())", s.Keys.Net(Network(ip))).Scan(&paused); err != nil {
 		return err
 	}
 	if paused {
