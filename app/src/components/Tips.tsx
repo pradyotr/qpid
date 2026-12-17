@@ -20,7 +20,7 @@ const UPI_LINK = `upi://${PAY}`;
 
 // A plain upi:// link lets the phone choose the app, and an iPhone doesn't ask: it may open WhatsApp.
 // So people pick their app, and we open that one. The iPhone links are not published by the apps
-// (except Google Pay's), so test them on a phone after changing them.
+// (except Google Pay's), so test them on a phone after changing them. BHIM and Google Pay worked on 2026-12-17.
 // The icons are the apps' own, from the Play Store. They belong to those companies.
 const APPS = [
   { name: 'BHIM', icon: require('../../assets/upi/bhim.png'), ios: 'bhim://upi/', android: 'in.org.npci.upiapp' },
@@ -79,7 +79,7 @@ function Upi() {
             {ANDROID && <AppButton name="more" onPress={() => openApp()} />}
           </View>
         )}
-        <Text style={styles.small}>{choosing ? "didn't open? copy the ID and pay to it in your app." : 'or scan this from another phone'}</Text>
+        <Text style={styles.small}>{choosing ? "didn't open? copy the UPI ID" : 'or scan this from another phone'}</Text>
         <View style={[styles.qr, { alignSelf: 'center' }]}>
           <Qr text={UPI_LINK} size={176} />
         </View>
