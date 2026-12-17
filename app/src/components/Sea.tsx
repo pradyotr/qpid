@@ -109,10 +109,12 @@ function Wave({ width, height, lift, color, ms, back }: { width: number; height:
 }
 
 /** Sky, moon, stars and three rows of waves. `children` float between the waves. */
-export function Sea({ height, level = 0.5, children, style, shore, moonY, front = 0.48 }: {
+export function Sea({ height, level = 0.5, children, style, shore, moonY, middle = 0.8, front = 0.48 }: {
   height: number;
   /** Where the moon's centre stands, from the top. */
   moonY?: number;
+  /** How high the middle row of waves reaches, as a part of the water. */
+  middle?: number;
   /** How high the nearest row of waves reaches, as a part of the water. */
   front?: number;
   /** Draws a sandy beach along the bottom, where the sea meets the page. */
@@ -144,7 +146,7 @@ export function Sea({ height, level = 0.5, children, style, shore, moonY, front 
         {shore && <FarShore width={width} horizon={height - water} />}
       </Svg>
       <Wave width={width} height={water} lift={9} color={sea.far} ms={9000} back />
-      <Wave width={width} height={water * 0.8} lift={11} color={sea.mid} ms={7000} />
+      <Wave width={width} height={water * middle} lift={11} color={sea.mid} ms={7000} />
       {children}
       <Wave width={width} height={water * front} lift={10} color={sea.near} ms={5200} back />
       {shore && <Beach width={width} height={Math.min(110, height * 0.2)} />}
@@ -229,6 +231,44 @@ function Beach({ width, height }: { width: number; height: number }) {
   );
 }
 
+/** Words under water: they sway a little. */
+export function Sway({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
+  const t = useSharedValue(0);
+  useEffect(() => {
+    t.value = withRepeat(withTiming(1, { duration: 3400, easing: Easing.inOut(Easing.sin) }), -1, true);
+    return () => cancelAnimation(t);
+  }, [t]);
+  const move = useAnimatedStyle(() => ({ transform: [{ translateX: t.value * 4 - 2 }] }));
+  return <Animated.View style={[style, move]}>{children}</Animated.View>;
+}
+
+/** Bubbles that rise in the water. `top` is where the water begins, `water` how deep it is. */
+export function Bubbles({ top, water }: { top: number; water: number }) {
+  return (
+    <>
+      {BUBBLES.map(([x, y, r, delay], i) => (
+        <Bubble key={i} left={`${x * 100}%`} top={top + water * y} size={r} delay={delay} />
+      ))}
+    </>
+  );
+}
+
+// [left, top as a part of the water, size, delay in ms]
+const BUBBLES: [number, number, number, number][] = [[0.12, 0.8, 9, 0], [0.86, 0.7, 6, 1400], [0.09, 0.55, 5, 2600], [0.92, 0.9, 8, 3300], [0.8, 0.45, 4, 700]];
+
+function Bubble({ left, top, size, delay }: { left: `${number}%`; top: number; size: number; delay: number }) {
+  const t = useSharedValue(0);
+  useEffect(() => {
+    t.value = withDelay(delay, withRepeat(withTiming(1, { duration: 5000, easing: Easing.linear }), -1));
+    return () => cancelAnimation(t);
+  }, [t, delay]);
+  const rise = useAnimatedStyle(() => ({
+    opacity: t.value < 0.15 ? (t.value / 0.15) * 0.8 : 0.8 * (1 - (t.value - 0.15) / 0.85),
+    transform: [{ translateY: -t.value * 150 }],
+  }));
+  return <Animated.View pointerEvents="none" style={[styles.bubble, { left, top, width: size, height: size, borderRadius: size / 2 }, rise]} />;
+}
+
 /** The whole screen: a bottle flies in an arc, splashes and drifts away. */
 export function BottleToss({ onDone }: { onDone: () => void }) {
   const { width, height } = usePane();
@@ -279,5 +319,6 @@ export function BottleToss({ onDone }: { onDone: () => void }) {
 }
 
 const styles = StyleSheet.create({
+  bubble: { position: 'absolute', borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.85)' },
   ring: { position: 'absolute', width: 120, height: 120, borderRadius: 60, borderWidth: 7, borderColor: '#FFFFFF' },
 });

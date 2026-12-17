@@ -49,9 +49,9 @@ const Inline = ({ href, children }: { href: string; children: ReactNode }) => (
 );
 
 /** Goes under every button that makes an account. */
-export function Agree() {
+export function Agree({ center }: { center?: boolean }) {
   return (
-    <Text style={styles.small}>
+    <Text style={[styles.small, center && { textAlign: 'center' }]}>
       by continuing you agree to the <Inline href="/terms">terms</Inline> and the <Inline href="/privacy">privacy policy</Inline>
     </Text>
   );

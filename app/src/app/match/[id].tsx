@@ -17,8 +17,12 @@ import { api, ApiError } from '../../lib/api';
 import { matchNotebookId } from '../../lib/notebooks';
 import * as db from '../../lib/db';
 import type { Person } from '../../lib/types';
+import { MatchHearts, useHeartbeat } from '../../components/Heart';
 import { Body, Hand, PillButton } from '../../components/ui';
 import { colors, fonts, radius, shadow } from '../../theme';
+
+const HEART = 92; // its size at rest
+const HEART_GROWS = 1.8; // how much bigger it gets for a moment, with the spring and the beat
 
 /** The moment: two envelopes drift together, a heart blooms. What you wrote stays yours, unless you share it. */
 export default function MatchScreen() {
@@ -45,12 +49,14 @@ export default function MatchScreen() {
   }, [id]);
 
   const left = useAnimatedStyle(() => ({
-    transform: [{ translateX: -110 + drift.value * 78 }, { rotate: `${-14 + drift.value * 8}deg` }],
+    transform: [{ translateX: -110 + drift.value * 59 }, { rotate: `${-14 + drift.value * 8}deg` }],
   }));
   const right = useAnimatedStyle(() => ({
-    transform: [{ translateX: 110 - drift.value * 78 }, { rotate: `${14 - drift.value * 8}deg` }],
+    transform: [{ translateX: 110 - drift.value * 59 }, { rotate: `${14 - drift.value * 8}deg` }],
   }));
-  const heartStyle = useAnimatedStyle(() => ({ transform: [{ scale: heart.value }], opacity: heart.value > 0 ? 1 : 0 }));
+  // Drawn at its biggest size and only ever made smaller, so that it stays sharp.
+  const heartStyle = useAnimatedStyle(() => ({ transform: [{ scale: heart.value / HEART_GROWS }], opacity: heart.value > 0 ? 1 : 0 }));
+  const beat = useHeartbeat(!!person);
   const textStyle = useAnimatedStyle(() => ({ opacity: text.value, transform: [{ translateY: (1 - text.value) * 12 }] }));
 
   const openNotebook = async () => {
@@ -68,7 +74,11 @@ export default function MatchScreen() {
       <View style={styles.stage}>
         <Animated.View style={[styles.env, left]}><Text style={styles.envText}>you</Text></Animated.View>
         <Animated.View style={[styles.env, right]}><Text style={styles.envText}>{first}</Text></Animated.View>
-        <Animated.Text style={[styles.heart, heartStyle]}>💞</Animated.Text>
+        <Animated.View style={[styles.heart, heartStyle]} pointerEvents="none">
+          <Animated.View style={beat}>
+            <MatchHearts size={HEART * HEART_GROWS} />
+          </Animated.View>
+        </Animated.View>
       </View>
 
       <Animated.View style={[{ alignItems: 'center', gap: 10, paddingHorizontal: 30 }, textStyle]}>
@@ -102,5 +112,5 @@ const styles = StyleSheet.create({
     ...shadow,
   },
   envText: { fontFamily: fonts.handBold, fontSize: 24, color: colors.ink },
-  heart: { position: 'absolute', top: 40, fontSize: 54 },
+  heart: { position: 'absolute', top: 50 - (HEART * HEART_GROWS) / 2 },
 });

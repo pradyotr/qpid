@@ -5,9 +5,9 @@ import { ApiError } from '../../lib/api';
 import { useSession } from '../../lib/session.web';
 import { Agree } from '../../components/Legal';
 import { BotCheckError, useBotCheck } from '../../components/BotCheck';
-import { Bob, BottleArt, Sea, sea } from '../../components/Sea';
-import { Body, Card, Hand, PillButton } from '../../components/ui';
-import { colors } from '../../theme';
+import { Bob, BottleArt, Bubbles, Sea, sea, Sway } from '../../components/Sea';
+import { Body, Hand, PillButton } from '../../components/ui';
+import { colors, radius } from '../../theme';
 
 /** The front page of the website. */
 export default function Welcome() {
@@ -29,44 +29,65 @@ export default function Welcome() {
   };
 
   const wide = width >= 700;
-  const seaHeight = Math.max(230, Math.min(480, height * (wide ? 0.42 : 0.36)));
+  const horizon = Math.max(wide ? 190 : 150, height * (wide ? 0.27 : 0.24));
+  // The words are under water. The sea is as deep as they need, and at least as deep as the window.
+  const [words, setWords] = useState(0);
+  const top = horizon + (wide ? 60 : 56);
+  const seaHeight = Math.max(height - SAND, top + words + BEACH);
+
   return (
     <ScrollView style={{ flex: 1, backgroundColor: sea.sand }} contentContainerStyle={{ flexGrow: 1 }}>
-      <Sea height={seaHeight} level={0.46} shore moonY={seaHeight * 0.2}>
-        <Bob style={{ position: 'absolute', left: wide ? '56%' : '62%', top: seaHeight * 0.5 }} tilt={-20}>
-          <BottleArt size={wide ? 58 : 46} />
-        </Bob>
-        <View style={[styles.title, wide ? { left: '9%', top: seaHeight * 0.1 } : { left: 24, top: 2 }]}>
-          <Hand size={wide ? 88 : 52}>qpid</Hand>
+      <View style={{ height: seaHeight }}>
+        <Sea height={seaHeight} level={1 - horizon / seaHeight} shore moonY={horizon * 0.46} middle={1 - 34 / (seaHeight - horizon)} front={0.2}>
+          <Bob style={{ position: 'absolute', left: wide ? '57%' : '64%', top: horizon - 34 }} tilt={-20}>
+            <BottleArt size={wide ? 50 : 42} />
+          </Bob>
+        </Sea>
+        <View style={[StyleSheet.absoluteFill, { pointerEvents: 'none' }]}>
+          <Bubbles top={horizon} water={seaHeight - horizon} />
         </View>
-      </Sea>
-      <View style={[styles.body, wide && styles.bodyWide]}>
-        <View style={[{ gap: 14 }, wide && { flex: 1.25 }]}>
-          <Hand size={wide ? 44 : 36} style={{ lineHeight: wide ? 48 : 40 }}>write to someone you've drifted from</Hand>
-          <Body style={styles.lead}>
-            they won't see it. but if they ever write to you too, qpid tells you both: you're thinking of each other.
-          </Body>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+        <View style={[styles.title, wide ? { left: '9%', top: horizon * 0.12 } : { left: 24, top: 2 }]}>
+          <Hand size={wide ? 84 : 52}>qpid</Hand>
+        </View>
+
+        <View style={[styles.words, { top }]} onLayout={(e) => setWords(e.nativeEvent.layout.height)}>
+          <Sway style={styles.part}>
+            <Hand size={wide ? 46 : 36} style={{ ...styles.heading, lineHeight: wide ? 50 : 39 }}>write to someone you've drifted from</Hand>
+            <Body style={{ ...styles.text, fontSize: wide ? 17.5 : 16.5, lineHeight: 25 }}>
+              they won't see it. but if they ever write to you too, qpid tells you both: you're thinking of each other.
+            </Body>
+          </Sway>
+          <View style={styles.buttons}>
             <PillButton label="make a profile" onPress={() => router.push('/join')} style={{ paddingHorizontal: 32 }} />
             <PillButton kind="soft" label="sign in" onPress={() => router.push('/login')} style={{ paddingHorizontal: 32 }} />
           </View>
-        </View>
-        <Card style={wide ? { gap: 10, flex: 1 } : { gap: 10 }}>
-          <Hand size={28}>or write to a stranger</Hand>
-          <Body>put a letter in a bottle, and the sea gives it to one random person. no account, and no names.</Body>
-          <PillButton kind="soft" label={busy ? 'opening…' : 'go in as a guest'} onPress={enter} disabled={busy} />
-          {!!error && <Body style={{ color: colors.wax }}>{error}</Body>}
+
+          <Sway style={[styles.part, { marginTop: wide ? 34 : 26 }]}>
+            <Hand size={30} style={styles.heading}>or write to a stranger</Hand>
+            <Body style={styles.text}>put a letter in a bottle, and the sea gives it to one random person. no account, and no names.</Body>
+          </Sway>
+          <PillButton kind="soft" label={busy ? 'opening…' : 'go in as a guest'} onPress={enter} disabled={busy} style={{ paddingHorizontal: 32 }} />
+          {!!error && <Body style={styles.error}>{error}</Body>}
           {bots.view}
-          <Agree />
-        </Card>
+        </View>
+      </View>
+      <View style={styles.sand}>
+        <Agree center />
       </View>
     </ScrollView>
   );
 }
 
+const BEACH = 96; // room for the beach below the words
+const SAND = 52; // and for the line about the terms, on dry sand
+
 const styles = StyleSheet.create({
   title: { position: 'absolute' },
-  lead: { fontSize: 17, lineHeight: 26 },
-  body: { width: '100%', maxWidth: 560, alignSelf: 'center', paddingHorizontal: 24, paddingTop: 14, paddingBottom: 44, gap: 28 },
-  bodyWide: { maxWidth: 1000, flexDirection: 'row', gap: 56, alignItems: 'flex-start', paddingTop: 28 },
+  words: { position: 'absolute', left: 0, right: 0, alignItems: 'center', gap: 14, paddingHorizontal: 26 },
+  part: { alignItems: 'center', gap: 6 },
+  heading: { color: '#17434D', textAlign: 'center' },
+  text: { color: '#17434D', textAlign: 'center', maxWidth: 540 },
+  buttons: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 10 },
+  error: { color: colors.ink, backgroundColor: colors.paper, borderRadius: radius.m, paddingHorizontal: 16, paddingVertical: 10, textAlign: 'center', maxWidth: 420 },
+  sand: { flexGrow: 1, alignItems: 'center', paddingHorizontal: 24, paddingBottom: 18, paddingTop: 2 },
 });

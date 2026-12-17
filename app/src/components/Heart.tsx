@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import Svg, { Path } from 'react-native-svg';
+import Svg, { G, Path } from 'react-native-svg';
 import Animated, {
   cancelAnimation,
   Easing,
@@ -19,6 +19,25 @@ export function HeartIcon({ size = 22, color = colors.wax }: { size?: number; co
   return (
     <Svg width={size} height={size} viewBox="6 6 18 18">
       <Path d={HEART_PATH} fill={color} />
+    </Svg>
+  );
+}
+
+/** Two hearts for a match. Drawn, not an emoji: an emoji is a small picture, and gets blurry when it grows. */
+export function MatchHearts({ size }: { size: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 100 100">
+      {/* The paper edge keeps them clear of the envelopes behind. */}
+      <G transform="translate(39 59) rotate(-14) scale(4.5) translate(-15 -14.9)">
+        <Path d={HEART_PATH} fill={colors.wax} stroke="#FFF8EF" strokeWidth={1.5} strokeLinejoin="round" />
+        <Path d={HEART_PATH} fill={colors.wax} />
+        <Path d="M10.4,13.6 C10.4,11.9 11.4,11.2 12.4,11.2" fill="none" stroke="#F2A7AC" strokeWidth={0.8} strokeLinecap="round" />
+      </G>
+      <G transform="translate(72 30) rotate(16) scale(2.9) translate(-15 -14.9)">
+        <Path d={HEART_PATH} fill={colors.rose} stroke="#FFF8EF" strokeWidth={2} strokeLinejoin="round" />
+        <Path d={HEART_PATH} fill={colors.rose} />
+        <Path d="M10.4,13.6 C10.4,11.9 11.4,11.2 12.4,11.2" fill="none" stroke="#FBDCE0" strokeWidth={0.9} strokeLinecap="round" />
+      </G>
     </Svg>
   );
 }
