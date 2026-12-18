@@ -166,15 +166,18 @@ type me struct {
 	MatchWindowDays int             `json:"match_window_days"`
 	WishCap         int             `json:"wish_cap"`
 	ActiveWishes    int             `json:"active_wishes"`
+	Badges          []string        `json:"badges"` // crown, captain
 }
 
 func (s *Server) loadMe(ctx context.Context, userID string) (me, error) {
-	level, err := account.LevelOf(ctx, s.DB, userID)
+	level, limits, err := account.LimitsOf(ctx, s.DB, userID)
 	if err != nil {
 		return me{}, err
 	}
-	limits := level.Limits()
 	out := me{UserID: userID, Level: level, WishCap: limits.WishCap, MatchWindowDays: limits.WindowDays}
+	if out.Badges, err = account.Badges(ctx, s.DB, userID); err != nil {
+		return me{}, err
+	}
 	if out.Profile, err = account.Get(ctx, s.DB, userID); err != nil {
 		return me{}, err
 	}

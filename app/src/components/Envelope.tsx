@@ -1,6 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { Person, Wish } from '../lib/types';
 import { isLive } from '../lib/types';
+import { FOREVER_DAYS } from '../lib/limits';
 import { daysLeft } from '../lib/wishes';
 import { colors, fonts, radius, shadow } from '../theme';
 import { EnvelopeArt, type EnvelopeState } from './EnvelopeArt';
@@ -22,7 +23,7 @@ export function Envelope({ person, wish, count, matched, newPages, open, onPress
 
   const status = {
     matched: person.blocked ? 'blocked' : newPages ? 'they wrote in your notebook 💌' : 'you found each other',
-    alive: `in fate's hands · ${days} ${days === 1 ? 'day' : 'days'} left`,
+    alive: days > FOREVER_DAYS ? "in fate's hands · no end" : `in fate's hands · ${days} ${days === 1 ? 'day' : 'days'} left`,
     expired: 'the wish drifted away quietly',
     diary: person.blocked ? 'blocked' : 'kept in your diary',
   }[state];

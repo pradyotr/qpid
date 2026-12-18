@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { FlatList, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Alert } from '../../lib/alert';
 import { usePane } from '../../lib/pane';
@@ -9,12 +9,14 @@ import * as db from '../../lib/db';
 import type { Note, Person, Wish } from '../../lib/types';
 import { isLive, reachable } from '../../lib/types';
 import { onNews } from '../../lib/live';
+import { FOREVER_DAYS } from '../../lib/limits';
 import { daysLeft, lifeLeft } from '../../lib/wishes';
 import { matchNotebookId } from '../../lib/notebooks';
 import { confirmDelete } from '../../notes/deleteLetter';
 import { styleFor } from '../../notes/styles';
 import { PageView } from '../../components/PageView';
 import { BeatingHeart } from '../../components/Heart';
+import { Badges } from '../../components/Badge';
 import { Avatar } from '../../components/Form';
 import { PersonMenu } from '../../components/PersonMenu';
 import { Body, Card, Hand, PillButton } from '../../components/ui';
@@ -29,6 +31,7 @@ export default function PersonScreen() {
   const [wish, setWish] = useState<Wish | null>(null);
   const [matchId, setMatchId] = useState<string | null>(null);
   const [notes, setNotes] = useState<Note[]>([]);
+  const [badges, setBadges] = useState<string[]>([]);
 
   const load = useCallback(async () => {
     const [p, w, m, n] = await Promise.all([db.getPerson(ref), db.getWish(ref), db.matchForPerson(ref), db.notesFor(ref)]);
@@ -44,6 +47,18 @@ export default function PersonScreen() {
       load();
     });
   }, [load]));
+
+  // The saved copy of a profile has no badges: ask for them as they are now.
+  const profileId = person?.profile?.id;
+  useEffect(() => {
+    setBadges([]);
+    if (!profileId) return;
+    let live = true;
+    api.lookProfiles([profileId]).then(({ profiles }) => live && setBadges(profiles[0]?.badges ?? []), () => {});
+    return () => {
+      live = false;
+    };
+  }, [profileId]);
 
   if (!person) return <View style={{ flex: 1, backgroundColor: colors.cream }} />;
   const live = isLive(wish);
@@ -93,7 +108,10 @@ export default function PersonScreen() {
               {person.profile && <Avatar name={person.name} picture={person.profile.picture} size={68} />}
               <View style={{ flex: 1 }}>
                 <Text style={styles.to}>letters to</Text>
-                <Hand size={44}>{person.name}</Hand>
+                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                  <Hand size={44} style={{ flexShrink: 1 }}>{person.name}</Hand>
+                  <Badges list={badges} size={26} />
+                </View>
                 {person.profile && <Body soft>@{person.profile.username}</Body>}
               </View>
             </View>
@@ -123,7 +141,11 @@ export default function PersonScreen() {
                     <BeatingHeart size={30} />
                     <View style={{ flex: 1 }}>
                       <Hand size={24}>your wish is in fate's hands</Hand>
-                      <Body soft>{daysLeft(wish!)} {daysLeft(wish!) === 1 ? 'day' : 'days'} left. each new letter gives fate a little longer.</Body>
+                      <Body soft>
+                        {daysLeft(wish!) > FOREVER_DAYS
+                          ? 'your crown keeps it alive for as long as it takes.'
+                          : `${daysLeft(wish!)} ${daysLeft(wish!) === 1 ? 'day' : 'days'} left. each new letter gives fate a little longer.`}
+                      </Body>
                     </View>
                   </View>
                   <View style={styles.track}>

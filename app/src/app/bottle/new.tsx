@@ -7,6 +7,7 @@ import * as Crypto from 'expo-crypto';
 import * as Haptics from 'expo-haptics';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { ApiError } from '../../lib/api';
+import { hasCrown } from '../../lib/limits';
 import { throwBottle, TooBigError, type Throw } from '../../lib/notebooks';
 import { useLetter } from '../../notes/useLetter';
 import { DEFAULT_STYLE, styleFor } from '../../notes/styles';
@@ -79,7 +80,7 @@ export default function NewBottle() {
             hello="dear stranger,"
             placeholder="tell the sea something. a secret, a wish, the song in your head…"
             mode={phase === 'writing' ? mode : null}
-            photos={false}
+            photos={hasCrown()}
           />
         )}
 

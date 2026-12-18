@@ -149,11 +149,10 @@ func (s *Service) MakeWish(ctx context.Context, userID, personRef string, target
 		return Result{}, err
 	}
 	// A low cap makes each wish meaningful and stops "fishing" (wishing for everyone to see who wishes back).
-	level, err := account.LevelOf(ctx, tx, userID)
+	_, limits, err := account.LimitsOf(ctx, tx, userID)
 	if err != nil {
 		return Result{}, err
 	}
-	limits := level.Limits()
 	if limits.WishCap == 0 {
 		return Result{}, ErrNeedsProfile
 	}

@@ -67,11 +67,12 @@ func Find(ctx context.Context, db DB, profileID string) (string, error) {
 
 // Found is a profile in the search results.
 type Found struct {
-	ID          string  `json:"id"`
-	Username    string  `json:"username"`
-	DisplayName string  `json:"display_name"`
-	Bio         string  `json:"bio"`
-	Picture     *string `json:"picture"`
+	ID          string   `json:"id"`
+	Username    string   `json:"username"`
+	DisplayName string   `json:"display_name"`
+	Bio         string   `json:"bio"`
+	Picture     *string  `json:"picture"`
+	Badges      []string `json:"badges"`
 	userID      string
 }
 
@@ -86,7 +87,7 @@ func Search(ctx context.Context, db DB, keys *hashing.Keyring, me, q string) ([]
 	}
 	like := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(q)
 	rows, err := db.Query(ctx, `
-		SELECT p.id::text, p.username, p.display_name, p.bio, p.picture::text, p.user_id::text
+		SELECT p.id::text, p.username, p.display_name, p.bio, p.picture::text, p.user_id::text, `+badgesSQL+`
 		FROM profiles p JOIN users u ON u.id = p.user_id
 		WHERE p.user_id <> $1 AND u.banned_at IS NULL AND (
 			(p.visibility = 'everyone' AND (p.username ILIKE '%' || $3 || '%' OR p.display_name ILIKE '%' || $3 || '%'))
@@ -106,7 +107,7 @@ func Look(ctx context.Context, db DB, keys *hashing.Keyring, me string, ids []st
 		ids = ids[:200]
 	}
 	rows, err := db.Query(ctx, `
-		SELECT p.id::text, p.username, p.display_name, p.bio, p.picture::text, p.user_id::text
+		SELECT p.id::text, p.username, p.display_name, p.bio, p.picture::text, p.user_id::text, `+badgesSQL+`
 		FROM profiles p JOIN users u ON u.id = p.user_id WHERE p.id::text = ANY($1) AND u.banned_at IS NULL`, ids)
 	if err != nil {
 		return nil, err
@@ -117,7 +118,7 @@ func Look(ctx context.Context, db DB, keys *hashing.Keyring, me string, ids []st
 func unblocked(ctx context.Context, db DB, keys *hashing.Keyring, me string, rows pgx.Rows, max int) ([]Found, error) {
 	all, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Found, error) {
 		var f Found
-		err := r.Scan(&f.ID, &f.Username, &f.DisplayName, &f.Bio, &f.Picture, &f.userID)
+		err := r.Scan(&f.ID, &f.Username, &f.DisplayName, &f.Bio, &f.Picture, &f.userID, &f.Badges)
 		return f, err
 	})
 	if err != nil {

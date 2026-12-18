@@ -20,6 +20,7 @@ async function describe(x: Pick<ServerNotification, 'kind' | 'ref' | 'created_at
     if (!m) return { text: 'you matched with someone', href: null };
     return { text: `you & ${await nameOf(m.personRef)} are thinking of each other`, href: `/match/${m.id}` };
   }
+  if (x.kind === 'captain') return { text: "thank you, captain! your tip keeps qpid afloat. the captain's hat ⚓ is now next to your name", href: '/settings' };
   const n = x.ref ? await db.getNotebook(x.ref) : null;
   if (!n) return { text: 'a bottle that has drifted away', href: null };
   const href = `/notebook/${n.id}`;

@@ -5,6 +5,7 @@ import Svg, { Path, Rect } from 'react-native-svg';
 import qrcode from 'qrcode-generator';
 import { colors, fonts, radius } from '../theme';
 import { Link } from './Form';
+import { Badge } from './Badge';
 import { HeartIcon } from './Heart';
 import { Body, Card, PillButton } from './ui';
 
@@ -15,8 +16,9 @@ const upi = /^[\w.-]{2,}@[a-z][a-z0-9]+$/i.test(UPI_ID) && !!UPI_NAME;
 const world = WORLD.startsWith('https://');
 
 // No amount: people choose it, and apps trust a request without one more.
-const PAY = `pay?pa=${encodeURIComponent(UPI_ID).replace('%40', '@')}&pn=${encodeURIComponent(UPI_NAME)}&tn=${encodeURIComponent('tip for qpid')}&cu=INR`;
-const UPI_LINK = `upi://${PAY}`;
+// The note carries the username, so that the tip can be thanked with the captain's hat.
+const payFor = (username?: string) =>
+  `pay?pa=${encodeURIComponent(UPI_ID).replace('%40', '@')}&pn=${encodeURIComponent(UPI_NAME)}&tn=${encodeURIComponent(username ? `tip for qpid from @${username}` : 'tip for qpid')}&cu=INR`;
 
 // A plain upi:// link lets the phone choose the app, and an iPhone doesn't ask: it may open WhatsApp.
 // So people pick their app, and we open that one. The iPhone links are not published by the apps
@@ -31,13 +33,14 @@ const APPS = [
 const ANDROID = /Android/i.test(navigator.userAgent);
 
 /** Opens one app. On Android, without `app`, the phone shows its own list. */
-function openApp(app?: (typeof APPS)[number]) {
-  if (!ANDROID) return window.location.assign(app!.ios + PAY);
+function openApp(pay: string, app?: (typeof APPS)[number]) {
+  if (!ANDROID) return window.location.assign(app!.ios + pay);
   const back = encodeURIComponent(window.location.href); // when the app is not installed, stay here
-  window.location.assign(`intent://${PAY}#Intent;scheme=upi;${app ? `package=${app.android};` : ''}S.browser_fallback_url=${back};end`);
+  window.location.assign(`intent://${pay}#Intent;scheme=upi;${app ? `package=${app.android};` : ''}S.browser_fallback_url=${back};end`);
 }
 
-export function Tips() {
+/** `username`, if they have a profile, goes into the note of a UPI tip. */
+export function Tips({ username }: { username?: string }) {
   if (!upi && !world) return null;
   return (
     <Card style={styles.card}>
@@ -47,14 +50,20 @@ export function Tips() {
           <Text style={styles.label}>help keep qpid afloat</Text>
         </View>
         <Body>it's free, without ads.</Body>
+        {!!username && (
+          <View style={styles.title}>
+            <Badge kind="captain" size={20} />
+            <Body soft style={{ flex: 1 }}>tip, and a captain's hat appears next to your name within a day, as a thank-you.</Body>
+          </View>
+        )}
       </View>
-      {upi && <Upi />}
+      {upi && <Upi pay={payFor(username)} />}
       {world && <Link label={upi ? 'outside India? tip here' : 'leave a tip'} onPress={() => window.open(WORLD, '_blank', 'noopener')} />}
     </Card>
   );
 }
 
-function Upi() {
+function Upi({ pay }: { pay: string }) {
   const [copied, setCopied] = useState(false);
   const [choosing, setChoosing] = useState(false);
   const phone = /Android|iPhone|iPad/i.test(navigator.userAgent);
@@ -74,14 +83,14 @@ function Upi() {
         {choosing && (
           <View style={styles.apps}>
             {APPS.map((a) => (
-              <AppButton key={a.name} name={a.name} icon={a.icon} onPress={() => openApp(a)} />
+              <AppButton key={a.name} name={a.name} icon={a.icon} onPress={() => openApp(pay, a)} />
             ))}
-            {ANDROID && <AppButton name="more" onPress={() => openApp()} />}
+            {ANDROID && <AppButton name="more" onPress={() => openApp(pay)} />}
           </View>
         )}
         <Text style={styles.small}>{choosing ? "didn't open? copy the UPI ID" : 'or scan this from another phone'}</Text>
         <View style={[styles.qr, { alignSelf: 'center' }]}>
-          <Qr text={UPI_LINK} size={176} />
+          <Qr text={`upi://${pay}`} size={176} />
         </View>
       </View>
     );
@@ -89,7 +98,7 @@ function Upi() {
   return (
     <View style={styles.upi}>
       <View style={styles.qr}>
-        <Qr text={UPI_LINK} size={148} />
+        <Qr text={`upi://${pay}`} size={148} />
       </View>
       <View style={styles.side}>
         <Body>in India, scan this with any UPI app</Body>

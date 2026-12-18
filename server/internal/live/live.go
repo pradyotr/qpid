@@ -14,7 +14,7 @@ import (
 
 // Event is one nudge.
 type Event struct {
-	Type string `json:"type"`          // notebook | match | presence | vault | read
+	Type string `json:"type"`          // notebook | match | presence | vault | read | badge
 	Ref  string `json:"ref,omitempty"` // the notebook it is about
 }
 

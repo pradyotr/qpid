@@ -115,6 +115,12 @@ func messageFor(kind string) Message {
 			Body:  "there's a new page waiting for you",
 			Data:  map[string]string{"type": "notebook"},
 		}
+	case "captain":
+		return Message{
+			Title: "qpid ⚓",
+			Body:  "thank you, captain. your tip keeps qpid afloat",
+			Data:  map[string]string{"type": "captain"},
+		}
 	default:
 		return Message{Title: "qpid", Body: "you have something new", Data: map[string]string{"type": kind}}
 	}

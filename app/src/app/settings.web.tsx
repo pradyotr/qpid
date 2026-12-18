@@ -3,8 +3,10 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { Alert } from '../lib/alert';
 import { api, ApiError, type Me } from '../lib/api';
+import { FOREVER_DAYS } from '../lib/limits';
 import { useMe, useSession } from '../lib/session.web';
 import { onSyncState, push, type SyncState } from '../lib/vault.web';
+import { Badges } from '../components/Badge';
 import { Avatar, Field, FormPage, Link, RecoveryCode } from '../components/Form';
 import { ShareButtons } from '../components/ShareLink';
 import { Tips } from '../components/Tips';
@@ -74,7 +76,7 @@ export default function Settings() {
         <Link label="terms" onPress={() => router.push('/terms')} />
         <Link label="privacy policy" onPress={() => router.push('/privacy')} />
       </View>
-      <Tips />
+      <Tips username={me.profile?.username} />
       <PillButton kind="danger" label={me.profile ? 'delete my account & letters' : 'leave & delete everything'} onPress={remove} />
     </FormPage>
   );
@@ -113,7 +115,10 @@ function Profile({ profile }: { profile: NonNullable<Me['profile']> }) {
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
         <Avatar name={profile.display_name} picture={profile.picture} size={56} />
         <View style={{ flex: 1 }}>
-          <Hand size={24}>{profile.display_name}</Hand>
+          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <Hand size={24}>{profile.display_name}</Hand>
+            <Badges list={profile.badges} size={20} />
+          </View>
           <Body soft>@{profile.username}</Body>
         </View>
         {profile.visibility !== 'hidden' && <ShareButtons username={profile.username} />}
@@ -176,7 +181,9 @@ function Wishes({ me }: { me: Me }) {
     return (
       <Card style={{ gap: 8 }}>
         <Text style={styles.label}>your wishes</Text>
-        <Body>you can have {me.wish_cap} wishes out at a time, for {me.match_window_days} days each. your email is verified ✓</Body>
+        <Body>
+          you can have {me.wish_cap} wishes out at a time, {me.match_window_days >= FOREVER_DAYS ? 'and your crown keeps them alive with no end' : `for ${me.match_window_days} days each`}. your email is verified ✓
+        </Body>
       </Card>
     );
   }
@@ -184,7 +191,8 @@ function Wishes({ me }: { me: Me }) {
     <Card style={{ gap: 14 }}>
       <Text style={styles.label}>your wishes</Text>
       <Body>
-        you can have 1 wish out at a time, for {me.match_window_days} days. verify your email, and you can have 3, for 30 days each.
+        you can have 1 wish out at a time, {me.match_window_days >= FOREVER_DAYS ? 'with no end, thanks to your crown' : `for ${me.match_window_days} days`}. verify your
+        email, and you can have 3{me.match_window_days >= FOREVER_DAYS ? '' : ', for 30 days each'}.
       </Body>
       {sent ? (
         <>

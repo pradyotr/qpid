@@ -40,6 +40,57 @@ func (l Level) Limits() Limits {
 	}
 }
 
+// Badges, shown next to a profile. Only /admin gives them.
+const (
+	Crown   = "crown"   // given by hand: see LimitsOf, notebook.Service and the bottle photos
+	Captain = "captain" // left a tip: only the badge
+)
+
+// Forever is the wish window of a crown, in days: about 100 years.
+const Forever = 36500
+
+// Badges returns a user's badges, crown first. Never nil.
+func Badges(ctx context.Context, db DB, userID string) ([]string, error) {
+	rows, err := db.Query(ctx, "SELECT badge FROM badges WHERE user_id = $1 ORDER BY badge <> 'crown', badge", userID)
+	if err != nil {
+		return nil, err
+	}
+	out, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if out == nil {
+		out = []string{}
+	}
+	return out, err
+}
+
+// Crowned tells if a user wears the crown.
+func Crowned(ctx context.Context, db DB, userID string) (bool, error) {
+	var yes bool
+	err := db.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM badges WHERE user_id = $1 AND badge = 'crown')", userID).Scan(&yes)
+	return yes, err
+}
+
+// LimitsOf returns a user's level and wish limits. A crown makes wishes last forever.
+func LimitsOf(ctx context.Context, db DB, userID string) (Level, Limits, error) {
+	level, err := LevelOf(ctx, db, userID)
+	if err != nil {
+		return level, Limits{}, err
+	}
+	limits := level.Limits()
+	if limits.WishCap > 0 {
+		crowned, err := Crowned(ctx, db, userID)
+		if err != nil {
+			return level, Limits{}, err
+		}
+		if crowned {
+			limits.WindowDays = Forever
+		}
+	}
+	return level, limits, nil
+}
+
+// badgesSQL is a column with the badges of p.user_id, crown first.
+const badgesSQL = `coalesce((SELECT array_agg(b.badge ORDER BY b.badge <> 'crown', b.badge) FROM badges b WHERE b.user_id = p.user_id), '{}')`
+
 // DB is a pool or a transaction.
 type DB interface {
 	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
@@ -61,11 +112,12 @@ func LevelOf(ctx context.Context, db DB, userID string) (Level, error) {
 
 // Public is a profile.
 type Public struct {
-	Username    string  `json:"username"`
-	DisplayName string  `json:"display_name"`
-	Bio         string  `json:"bio"`
-	Visibility  string  `json:"visibility"`
-	Picture     *string `json:"picture"` // GET /v1/pictures/{picture}
+	Username    string   `json:"username"`
+	DisplayName string   `json:"display_name"`
+	Bio         string   `json:"bio"`
+	Visibility  string   `json:"visibility"`
+	Picture     *string  `json:"picture"` // GET /v1/pictures/{picture}
+	Badges      []string `json:"badges"`
 }
 
 // Change holds the fields to update. Nil means no change.
@@ -154,8 +206,8 @@ func Create(ctx context.Context, db DB, userID, username, displayName string) er
 // Get returns a user's own profile, or nil if they have none.
 func Get(ctx context.Context, db DB, userID string) (*Public, error) {
 	var p Public
-	err := db.QueryRow(ctx, "SELECT username, display_name, bio, visibility, picture::text FROM profiles WHERE user_id = $1", userID).
-		Scan(&p.Username, &p.DisplayName, &p.Bio, &p.Visibility, &p.Picture)
+	err := db.QueryRow(ctx, "SELECT username, display_name, bio, visibility, picture::text, "+badgesSQL+" FROM profiles p WHERE user_id = $1", userID).
+		Scan(&p.Username, &p.DisplayName, &p.Bio, &p.Visibility, &p.Picture, &p.Badges)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}

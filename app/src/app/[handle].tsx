@@ -7,6 +7,7 @@ import * as db from '../lib/db.web';
 import { comeBackTo, usernameIn } from '../lib/invite';
 import { useMe } from '../lib/session.web';
 import { EnvelopeArt } from '../components/EnvelopeArt';
+import { Badges } from '../components/Badge';
 import { Avatar, FormPage, Link } from '../components/Form';
 import { ShareButtons } from '../components/ShareLink';
 import { Body, Hand, PillButton } from '../components/ui';
@@ -116,7 +117,10 @@ function Found({ username }: { username: string }) {
     <>
       <Avatar name={profile.display_name} picture={profile.picture} size={104} />
       <View style={{ alignItems: 'center' }}>
-        <Hand size={40} style={centre}>{profile.display_name}</Hand>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
+          <Hand size={40} style={centre}>{profile.display_name}</Hand>
+          <Badges list={profile.badges} size={26} />
+        </View>
         <Body soft>@{username}</Body>
       </View>
       {!!profile.bio && <Body style={centre}>{profile.bio}</Body>}

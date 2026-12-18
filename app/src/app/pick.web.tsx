@@ -5,11 +5,12 @@ import { Alert } from '../lib/alert';
 import { api, ApiError, type FoundProfile } from '../lib/api';
 import * as db from '../lib/db.web';
 import type { Person } from '../lib/types';
+import { Badges } from '../components/Badge';
 import { Avatar, Link } from '../components/Form';
 import { Body, Hand } from '../components/ui';
 import { colors, fonts, radius } from '../theme';
 
-type Row = { key: string; name: string; sub: string; picture?: string | null; icon?: string; onPress: () => void };
+type Row = { key: string; name: string; sub: string; picture?: string | null; icon?: string; badges?: string[]; onPress: () => void };
 
 const link = (p: FoundProfile) => ({ id: p.id, username: p.username, picture: p.picture });
 
@@ -29,6 +30,14 @@ export default function Pick() {
     if (addTo) db.getPerson(addTo).then(setTarget);
     else db.peopleOnMyMind().then(async (people) => setSaved([...people.map((p) => p.person), ...(await db.namedOnly())]));
   }, [addTo]);
+
+  // The saved copy of a profile has no badges: ask for them as they are now.
+  const [badges, setBadges] = useState<Record<string, string[]>>({});
+  useEffect(() => {
+    const ids = saved.flatMap((p) => (p.profile ? [p.profile.id] : []));
+    if (!ids.length) return;
+    api.lookProfiles(ids).then(({ profiles }) => setBadges(Object.fromEntries(profiles.map((x) => [x.id, x.badges ?? []]))), () => {});
+  }, [saved]);
 
   const newest = useRef('');
   useEffect(() => {
@@ -80,7 +89,14 @@ export default function Pick() {
     const people = saved.filter((p, i) => saved.findIndex((x) => x.ref === p.ref) === i);
     for (const p of people) {
       if (!p.name.toLowerCase().includes(needle) && !p.profile?.username.includes(needle)) continue;
-      rows.push({ key: p.ref, name: p.name, sub: p.profile ? `@${p.profile.username} · you write to them` : 'just a name', picture: p.profile?.picture, onPress: () => write(p) });
+      rows.push({
+        key: p.ref,
+        name: p.name,
+        sub: p.profile ? `@${p.profile.username} · you write to them` : 'just a name',
+        picture: p.profile?.picture,
+        badges: p.profile && badges[p.profile.id],
+        onPress: () => write(p),
+      });
     }
   }
   const known = new Set(addTo ? [] : saved.map((p) => p.profile?.id));
@@ -91,6 +107,7 @@ export default function Pick() {
       name: p.display_name,
       sub: `@${p.username}${p.bio ? ` · ${p.bio}` : ''}`,
       picture: p.picture,
+      badges: p.badges,
       onPress: () => (addTo ? tie(p) : db.ensureProfile(p.display_name, link(p)).then(write)),
     });
   }
@@ -125,7 +142,10 @@ export default function Pick() {
           <Pressable role="button" onPress={item.onPress} style={({ pressed, hovered }: any) => [styles.row, (pressed || hovered) && { backgroundColor: colors.blush }]}>
             <Avatar name={item.icon ?? item.name} picture={item.picture} />
             <View style={{ flex: 1 }}>
-              <Text style={styles.name} numberOfLines={1}>{item.name}</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <Text style={[styles.name, { flexShrink: 1 }]} numberOfLines={1}>{item.name}</Text>
+                <Badges list={item.badges} />
+              </View>
               <Text style={styles.sub} numberOfLines={1}>{item.sub}</Text>
             </View>
           </Pressable>

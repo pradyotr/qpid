@@ -7,6 +7,7 @@ import * as Crypto from 'expo-crypto';
 import * as Haptics from 'expo-haptics';
 import { api, ApiError } from '../../lib/api';
 import * as db from '../../lib/db';
+import { hasCrown } from '../../lib/limits';
 import { isLive, onNews } from '../../lib/live';
 import { additions, assemble, bottleNames, isMyTurn, markRead, reportBottle, sendEntry, shareLetters, syncNotebooks, takeBack, TooBigError } from '../../lib/notebooks';
 import type { Note, Notebook as NotebookRow, NotebookEntry, Person } from '../../lib/types';
@@ -225,7 +226,7 @@ export default function SharedNotebook() {
             style={style}
             mode={writing && !sending ? mode : null}
             startAt={startAt}
-            photos={!bottle}
+            photos={!bottle || hasCrown()}
             placeholder={bottle ? 'write back to the sea…' : `write something for ${first}…`}
           />
         ) : (

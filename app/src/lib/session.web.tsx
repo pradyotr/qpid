@@ -3,7 +3,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { api, ApiError, whenSignedOut, type Me } from './api';
 import { fromBase64, toBase64 } from './boxes';
 import { wipeLocal } from './db';
-import { setWishCap } from './limits';
+import { setBadges, setWishCap } from './limits';
+import { onNews } from './live';
 import { resetNotebookSession, syncDone } from './notebooks';
 import { fromPassword, fromRecoveryCode, lock, newRecoveryCode, randomBytes, unlock } from './secrets.web';
 import { closeVault, openVault, pull, push, saveKeys, vaultKey } from './vault.web';
@@ -58,6 +59,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const setMe = useCallback((me: Me) => {
     setWishCap(me.wish_cap);
+    setBadges(me.badges);
     setSession({ status: 'in', me });
   }, []);
 
@@ -84,6 +86,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       whenSignedOut(null);
     };
   }, [setMe]);
+
+  // /admin gave or took a badge: ask again, so that it shows at once.
+  useEffect(
+    () =>
+      onNews((events) => {
+        if (events.some((e) => e.type === 'badge')) api.me().then(setMe, () => {});
+      }),
+    [setMe],
+  );
 
   const forget = useCallback(async () => {
     await closeVault();

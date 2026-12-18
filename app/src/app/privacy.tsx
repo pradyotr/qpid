@@ -34,6 +34,7 @@ const sections: Section[] = [
         'Your matches: that two accounts matched, and when.',
         'Who you blocked, also as a scrambled code.',
         'If you verify an email: a scrambled code made from the address, so that it can\'t verify a second profile. We use the address to send one code and then forget it.',
+        'Badges that we give by hand: a golden crown, or a captain\'s hat to thank you for a tip. We don\'t store tips. Your payment app and ours keep the payment, with the note you send.',
       ],
     ],
   },
@@ -57,7 +58,8 @@ const sections: Section[] = [
   {
     title: 'What other people see',
     body: [[
-      'Your profile, as far as you choose in settings.',
+      'Your profile and its badges, as far as you choose in settings.',
+      'If you wear the crown, the person who finds your bottle can see your photos in it, so they can tell that a crown wrote it. They still don\'t learn who you are.',
       'While you share an open bottle: if you are on qpid right now. The other person never learns who you are.',
       'After a match: that you are thinking of each other, and what you put in the notebook you share.',
       'If you block someone, they are not told. If you share a notebook, they can see that it is closed.',

@@ -80,7 +80,8 @@ async function sync() {
       const { entries } = await api.listEntries(n.id, last);
       if (!entries?.length) break;
       for (const e of entries) {
-        const payload = await unseal(e.box, n.kind, e.peer_key).catch(() => null);
+        let payload = await unseal(e.box, n.kind, e.peer_key).catch(() => null);
+        if (payload && n.kind === 'bottle') payload = markPhotos(payload, !!e.photos);
         await db.putEntry({ notebookId: n.id, seq: e.seq, mine: e.mine, createdAt: e.created_at, payload });
         last = e.seq;
       }
@@ -89,12 +90,33 @@ async function sync() {
   }
 }
 
+// Set on a bottle page as it arrives, from the server: its writer wears the crown. The writer can't set it,
+// because this overwrites whatever the page says.
+const PHOTOS = '__qpidPhotos';
+
+function markPhotos(payload: string, photos: boolean): string {
+  try {
+    const data = JSON.parse(payload);
+    if (!data || typeof data !== 'object') return payload;
+    if (!photos) {
+      // Only a crown's photos are kept: the others never reach the screen.
+      const strip = (v: unknown) => (Array.isArray(v) ? v.map((p) => (p && typeof p === 'object' ? { ...p, stickers: [] } : p)) : v);
+      data.pages = strip(data.pages);
+      data.marks = strip(data.marks);
+    }
+    data[PHOTOS] = photos;
+    return JSON.stringify(data);
+  } catch {
+    return payload;
+  }
+}
+
 /**
  * Turns the entries into one notebook, oldest page first. `them` is how the other person is called.
- * Bottles have no photos, so that strangers can't send pictures. One that arrives anyway is not shown.
+ * Bottles have no photos, so that strangers can't send pictures, except from someone who wears the crown
+ * (the server says so for each page). One that arrives anyway is not shown.
  */
 export function assemble(entries: NotebookEntry[], them: string, photos: boolean): SheetPage[] {
-  const read = (v: unknown) => readPages(v).map((p) => (photos ? p : { ...p, stickers: [] }));
   const pages: SheetPage[] = [];
   const byId = new Map<string, SheetPage>();
   for (const e of entries) {
@@ -110,6 +132,8 @@ export function assemble(entries: NotebookEntry[], them: string, photos: boolean
       pages.push({ id: `soaked-${e.seq}`, body: '', strokes: [], stickers: [], under: [], mine: e.mine, label: `${who} · ${day}`, soaked: true });
       continue;
     }
+    const allowed = photos || data[PHOTOS] === true;
+    const read = (v: unknown) => readPages(v).map((p) => (allowed ? p : { ...p, stickers: [] }));
     const letter = typeof data.writtenAt === 'number' ? new Date(data.writtenAt) : null;
     const label = letter
       ? `${who} · a letter from ${letter.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}`

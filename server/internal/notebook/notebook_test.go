@@ -219,6 +219,43 @@ func TestReaderGetsOnlyOneBottle(t *testing.T) {
 	}
 }
 
+func TestCrownHasManyBottles(t *testing.T) {
+	s := setup(t)
+	crown, a, b := newUser(t, s, 1), newUser(t, s, 2), newUser(t, s, 3)
+	if _, err := s.DB.Exec(ctx, "INSERT INTO badges (user_id, badge) VALUES ($1, 'crown')", crown); err != nil {
+		t.Fatal(err)
+	}
+	// Only the crown is by the sea for a and b: they both reach it, one after the other.
+	if _, err := s.DB.Exec(ctx, "DELETE FROM user_keys WHERE purpose = 'bottle' AND user_id <> $1", crown); err != nil {
+		t.Fatal(err)
+	}
+	for i, u := range []string{a, b} {
+		if err := s.SetKeys(ctx, u, key(byte(i+2)), key(byte(i+102))); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.DB.Exec(ctx, "DELETE FROM user_keys WHERE purpose = 'bottle' AND user_id <> $1 AND user_id <> $2", crown, u); err != nil {
+			t.Fatal(err)
+		}
+		n, err := s.Draw(ctx, u)
+		want(t, err, nil)
+		_, err = s.Add(ctx, u, n.ID, entry(byte(i+2), 1))
+		want(t, err, nil)
+	}
+	// The crown throws one of its own as well, while two are open. a and b are busy, so c gets it.
+	c := newUser(t, s, 4)
+	n, err := s.Draw(ctx, crown)
+	want(t, err, nil)
+	_, err = s.Add(ctx, crown, n.ID, entry(1, 4))
+	want(t, err, nil)
+
+	// Entries tell whether their writer may show photos.
+	es, err := s.Entries(ctx, c, n.ID, 0)
+	want(t, err, nil)
+	if len(es) != 1 || !es[0].Photos {
+		t.Fatalf("the crown's entry should allow photos: %+v", es)
+	}
+}
+
 func TestDrawPrefersPeopleWhoAreHere(t *testing.T) {
 	s := setup(t)
 	s.Live = live.New()

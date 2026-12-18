@@ -55,7 +55,7 @@ The website ships before the store app. It uses the same Expo code (react-native
 - `/admin` shows reports, accounts and numbers. Never show wishes, matches or letters there.
 - Notifications are only inside the site for now. Never hint at a wish that is not mutual.
 - **Reports:** the reporter's browser sends the NaCl shared key for that pair, and `/admin` (`QPID_ADMIN_PASSWORD`) opens the stored
-  boxes with it. Closing a report deletes the key. Bottles have no photos: `assemble` drops any that arrive.
+  boxes with it. Closing a report deletes the key. Bottles have no photos, except from a crown: `assemble` drops the others.
 - **Bot check** (`server/internal/botcheck`, `app/src/components/BotCheck.tsx`): Cloudflare Turnstile for a new guest or profile, and at
   sign-in after 3 wrong passwords for a username or 10 from an address. Production needs real keys. If Cloudflare is down, people get in.
 - **Bans:** `/admin` bans an account, and for a day no new guest can come from the networks it used (`banned_nets`). Profiles still can.
@@ -63,6 +63,12 @@ The website ships before the store app. It uses the same Expo code (react-native
 - **Email** (`auth/email.go`, `mailer`): a 6-digit code raises a profile to 3 wishes and 30 days. Only a keyed hash of the address is
   stored, so qpid can't write to people later. In the lab the code is in the server log (`DEV EMAIL`). It can't reset a password.
 - **Pictures from Safari:** it can't make WebP, so `webp.web.ts` does it. Always use `canvasToWebp`, never `toDataURL`, for stickers.
+- **Badges** (`badges` table, `components/Badge.tsx` / `Badge.web.tsx`): only `/admin` gives them, and only to profiles.
+  **Crown** (given by hand): any number of open bottles (busy crowns come after free readers), no daily throw cap, photos
+  in bottles, and wishes that last `account.Forever` days (shown as "no end"). The server marks each entry `photos` when its
+  writer wears the crown, and `notebooks.ts` keeps photos only then. **Captain's hat**: thanks for a tip, no perks.
+  Giving it adds a `captain` notification, and `CaptainThanks` says thank you once. The UPI note carries the username.
+  Badges never appear in bottles.
 - **Legal pages:** `app/src/app/terms.tsx` and `privacy.tsx`. They must stay true: change them when the server stores, logs or sends
   something new. No network address is stored, only `auth.NetKey`. They promise: an answer in 24 hours and a solution in 7 days,
   backups gone after 14 days, 30 days' notice before closing.

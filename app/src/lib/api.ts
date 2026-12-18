@@ -88,10 +88,11 @@ export type ServerNotebook = {
   updated_at: string;
 };
 /** `box` is encrypted. The server can't read it. */
-export type ServerEntry = { seq: number; mine: boolean; peer_key: string; my_key: string; box: string; created_at: string };
+/** `photos`: the writer wears the crown, so a bottle may show their photos. */
+export type ServerEntry = { seq: number; mine: boolean; peer_key: string; my_key: string; box: string; created_at: string; photos?: boolean };
 type NewEntry = { client_id: string; sender_key: string; recipient_key: string; box: string };
 
-export type MyProfile = { username: string; display_name: string; bio: string; visibility: 'everyone' | 'link' | 'hidden'; picture: string | null };
+export type MyProfile = { username: string; display_name: string; bio: string; visibility: 'everyone' | 'link' | 'hidden'; picture: string | null; badges?: string[] };
 export type Me = {
   user_id: string;
   level: 'guest' | 'profile' | 'verified';
@@ -99,15 +100,17 @@ export type Me = {
   match_window_days: number;
   wish_cap: number;
   active_wishes: number;
+  /** crown, captain. Older servers leave it out. */
+  badges?: string[];
 };
-export type FoundProfile = { id: string; username: string; display_name: string; bio: string; picture: string | null };
+export type FoundProfile = { id: string; username: string; display_name: string; bio: string; picture: string | null; badges?: string[] };
 type Secrets = { salt: string; auth_key: string; vault_by_password: string };
 
 /** Who a wish or a block is for. */
 const target = (p: Person) => ({ ...(p.phones.length && { phones: p.phones }), ...(p.profile && { profile: p.profile.id }) });
 export type ServerMatch = { id: string; person_ref: string; matched_at: string; seen_at: string | null };
 
-export type ServerNotification = { id: number; kind: 'match' | 'bottle' | 'notebook'; ref: string | null; created_at: string; read: boolean };
+export type ServerNotification = { id: number; kind: 'match' | 'bottle' | 'notebook' | 'captain'; ref: string | null; created_at: string; read: boolean };
 
 export const api = {
   /** An anonymous account, for the website, or the account that this browser already has. The session comes as a cookie. */

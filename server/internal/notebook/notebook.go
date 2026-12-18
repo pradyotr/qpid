@@ -90,6 +90,8 @@ type Entry struct {
 	MyKey     []byte    `json:"my_key"`
 	Box       []byte    `json:"box"`
 	CreatedAt time.Time `json:"created_at"`
+	// Photos tells if the writer wears the crown: only then does a bottle show their photos.
+	Photos bool `json:"photos"`
 }
 
 // NewEntry is what a phone sends.
@@ -144,8 +146,14 @@ func (s *Service) Draw(ctx context.Context, userID string) (Notebook, error) {
 	if s.NoBottles {
 		return Notebook{}, ErrBottlesOff
 	}
-	if err := s.allow(ctx, "bottle:"+userID, DailyThrows); err != nil {
+	crowned, err := account.Crowned(ctx, s.DB, userID)
+	if err != nil {
 		return Notebook{}, err
+	}
+	if !crowned {
+		if err := s.allow(ctx, "bottle:"+userID, DailyThrows); err != nil {
+			return Notebook{}, err
+		}
 	}
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
@@ -169,7 +177,8 @@ func (s *Service) Draw(ctx context.Context, userID string) (Notebook, error) {
 	rows, err := tx.Query(ctx, `
 		SELECT k.user_id::text FROM user_keys k
 		WHERE k.purpose = 'bottle' AND k.user_id <> $1
-		  AND NOT EXISTS (SELECT 1 FROM notebooks n WHERE (n.user_a = k.user_id OR n.user_b = k.user_id) AND `+openBottle+`)
+		  AND (NOT EXISTS (SELECT 1 FROM notebooks n WHERE (n.user_a = k.user_id OR n.user_b = k.user_id) AND `+openBottle+`)
+			OR EXISTS (SELECT 1 FROM badges b WHERE b.user_id = k.user_id AND b.badge = 'crown'))
 		  AND NOT EXISTS (SELECT 1 FROM notebook_reports r
 			WHERE (r.reporter_id = $1 AND r.reported_id = k.user_id)
 			   OR (r.reporter_id = k.user_id AND r.reported_id = $1))
@@ -180,7 +189,10 @@ func (s *Service) Draw(ctx context.Context, userID string) (Notebook, error) {
 		ORDER BY CASE
 			WHEN k.user_id::text = ANY($2) THEN 0
 			WHEN EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = k.user_id AND s.last_used_at > now() - interval '1 day') THEN 1
-			ELSE 2 END, random()
+			ELSE 2 END,
+			-- a crown that is already busy comes after the people who are free
+			EXISTS (SELECT 1 FROM notebooks n WHERE (n.user_a = k.user_id OR n.user_b = k.user_id) AND `+openBottle+`),
+			random()
 		LIMIT 20`, userID, s.Live.Everyone())
 	if err != nil {
 		return Notebook{}, err
@@ -289,7 +301,8 @@ func (s *Service) Entries(ctx context.Context, userID, id string, after int) ([]
 	rows, err := s.DB.Query(ctx, `
 		SELECT seq, author_id = $1,
 		       CASE WHEN author_id = $1 THEN recipient_key ELSE sender_key END,
-		       CASE WHEN author_id = $1 THEN sender_key ELSE recipient_key END, box, created_at
+		       CASE WHEN author_id = $1 THEN sender_key ELSE recipient_key END, box, created_at,
+		       EXISTS (SELECT 1 FROM badges b WHERE b.user_id = author_id AND b.badge = 'crown')
 		FROM notebook_entries WHERE notebook_id = $2 AND seq > $3
 		ORDER BY seq LIMIT $4`, userID, id, after, entriesPerPage)
 	if err != nil {
@@ -297,7 +310,7 @@ func (s *Service) Entries(ctx context.Context, userID, id string, after int) ([]
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Entry, error) {
 		var e Entry
-		err := r.Scan(&e.Seq, &e.Mine, &e.PeerKey, &e.MyKey, &e.Box, &e.CreatedAt)
+		err := r.Scan(&e.Seq, &e.Mine, &e.PeerKey, &e.MyKey, &e.Box, &e.CreatedAt, &e.Photos)
 		return e, err
 	})
 }
@@ -452,12 +465,13 @@ func (s *Service) Presence(ctx context.Context, userID string, here bool) error 
 // openBottle is the condition for a bottle that keeps its two writers busy: thrown, and not ended.
 const openBottle = "n.kind = 'bottle' AND n.entry_count > 0 AND n.ended_at IS NULL"
 
-// hasBottle tells if a user has an open bottle, thrown or found. Everyone has at most
-// one, and lets it drift away before the next one. Call lockBottles first.
+// hasBottle tells if a user has an open bottle, thrown or found, and so can't take another. Everyone has at most
+// one, and lets it drift away before the next one. A crown can have any number. Call lockBottles first.
 func hasBottle(ctx context.Context, tx pgx.Tx, userID string) (bool, error) {
 	var busy bool
 	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM notebooks n
-		WHERE (n.user_a = $1 OR n.user_b = $1) AND `+openBottle+`)`, userID).Scan(&busy)
+		WHERE (n.user_a = $1 OR n.user_b = $1) AND `+openBottle+`)
+		AND NOT EXISTS (SELECT 1 FROM badges WHERE user_id = $1 AND badge = 'crown')`, userID).Scan(&busy)
 	return busy, err
 }
 

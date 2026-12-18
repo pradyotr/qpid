@@ -5,6 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect } from 'expo-router';
 import * as db from '../lib/db';
 import { onNews } from '../lib/live';
+import { hasCrown } from '../lib/limits';
 import { bottleNames, isMyTurn, isUnread, openBottle, syncNotebooks } from '../lib/notebooks';
 import type { Notebook } from '../lib/types';
 import { Bob, BottleArt, Bubbles, Sea, sea, Sway } from '../components/Sea';
@@ -57,7 +58,8 @@ export default function Shore() {
   const horizon = height * 0.3;
   const short = height < 560; // a phone on its side, or a small window: leave room for the list
   const seaHeight = height * (empty ? (short ? 1 : 0.8) : short ? 0.42 : 0.62);
-  const open = bottles ? openBottle(bottles) : undefined;
+  // A crown can have any number of bottles open.
+  const open = bottles && !hasCrown() ? openBottle(bottles) : undefined;
 
   // One bottle at a time: an open one must drift away before the next.
   const go = () => router.push(open ? `/notebook/${open.id}` : '/bottle/new');

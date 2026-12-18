@@ -156,6 +156,7 @@ type person struct {
 	Seen                    *time.Time
 	Reported                int
 	Guest, Banned, Here     bool
+	Crown, Captain          bool
 }
 
 // people lists accounts. Guests appear only when they are banned: there is nothing to know about the others.
@@ -166,11 +167,14 @@ func (a *Admin) people(w http.ResponseWriter, r *http.Request) {
 		SELECT u.id::text, coalesce(p.display_name, 'guest'), coalesce(p.username, ''), coalesce(p.bio, ''), p.picture::text, u.created_at,
 		       (SELECT max(last_used_at) FROM sessions s WHERE s.user_id = u.id),
 		       (SELECT count(*) FROM notebook_reports x WHERE x.reported_id = u.id) + (SELECT count(*) FROM profile_reports x WHERE x.reported_id = u.id),
-		       p.user_id IS NULL, u.banned_at IS NOT NULL
+		       p.user_id IS NULL, u.banned_at IS NOT NULL,
+		       EXISTS (SELECT 1 FROM badges b WHERE b.user_id = u.id AND b.badge = 'crown'),
+		       EXISTS (SELECT 1 FROM badges b WHERE b.user_id = u.id AND b.badge = 'captain')
 		FROM users u LEFT JOIN profiles p ON p.user_id = u.id
 		WHERE (p.user_id IS NOT NULL OR u.banned_at IS NOT NULL)
 		  AND ($1 = '' OR p.username ILIKE '%' || $1 || '%' OR p.display_name ILIKE '%' || $1 || '%')
 		  AND ($2 <> 'banned' OR u.banned_at IS NOT NULL)
+		  AND ($2 <> 'badges' OR EXISTS (SELECT 1 FROM badges b WHERE b.user_id = u.id))
 		ORDER BY u.created_at DESC LIMIT 100`, like, show)
 	if err != nil {
 		a.oops(w, err)
@@ -178,7 +182,7 @@ func (a *Admin) people(w http.ResponseWriter, r *http.Request) {
 	}
 	list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (person, error) {
 		var x person
-		err := row.Scan(&x.ID, &x.Name, &x.Username, &x.Bio, &x.Picture, &x.Joined, &x.Seen, &x.Reported, &x.Guest, &x.Banned)
+		err := row.Scan(&x.ID, &x.Name, &x.Username, &x.Bio, &x.Picture, &x.Joined, &x.Seen, &x.Reported, &x.Guest, &x.Banned, &x.Crown, &x.Captain)
 		x.Here = a.Live.Here(x.ID)
 		return x, err
 	})
@@ -189,7 +193,7 @@ func (a *Admin) people(w http.ResponseWriter, r *http.Request) {
 	a.show(w, r, "people", map[string]any{"People": list, "Q": q, "Show": show})
 }
 
-// changePerson bans, unbans, or empties a profile.
+// changePerson bans, unbans, empties a profile, or gives or takes a badge.
 func (a *Admin) changePerson(w http.ResponseWriter, r *http.Request) {
 	ctx, id := r.Context(), r.PathValue("id")
 	var exists bool
@@ -211,6 +215,12 @@ func (a *Admin) changePerson(w http.ResponseWriter, r *http.Request) {
 		}
 	case "clear":
 		err = a.clear(ctx, id)
+	case "crown", "captain":
+		err = a.SetBadge(ctx, id, r.FormValue("do"), true)
+	case "uncrown":
+		err = a.SetBadge(ctx, id, account.Crown, false)
+	case "uncaptain":
+		err = a.SetBadge(ctx, id, account.Captain, false)
 	default:
 		http.Error(w, "unknown action", http.StatusBadRequest)
 		return
@@ -220,6 +230,44 @@ func (a *Admin) changePerson(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, "/admin/people?q="+url.QueryEscape(r.FormValue("q"))+"&show="+url.QueryEscape(r.FormValue("show")), http.StatusSeeOther)
+}
+
+// SetBadge gives or takes a badge. Only profiles get badges: they are shown next to a profile.
+// The crown makes the wishes that are out now last forever, and taking it gives them their usual end again.
+// The captain's hat comes with a thank-you in the notifications, so that the badge doesn't appear out of nowhere.
+func (a *Admin) SetBadge(ctx context.Context, userID, badge string, on bool) error {
+	err := pgx.BeginFunc(ctx, a.DB, func(tx pgx.Tx) error {
+		if on {
+			tag, err := tx.Exec(ctx, `INSERT INTO badges (user_id, badge) SELECT user_id, $2 FROM profiles WHERE user_id = $1
+				ON CONFLICT DO NOTHING`, userID, badge)
+			if err != nil || tag.RowsAffected() == 0 {
+				return err // no profile, or they have it already
+			}
+			if badge == account.Captain {
+				_, err = tx.Exec(ctx, "INSERT INTO outbox (user_id, kind) VALUES ($1, 'captain')", userID)
+			}
+		} else {
+			_, err := tx.Exec(ctx, "DELETE FROM badges WHERE user_id = $1 AND badge = $2", userID, badge)
+			if err != nil {
+				return err
+			}
+		}
+		if badge != account.Crown {
+			return nil
+		}
+		_, limits, err := account.LimitsOf(ctx, tx, userID)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE intents SET expires_at = refreshed_at + make_interval(days => $2)
+			WHERE owner_id = $1 AND status = 'active' AND expires_at > now()`, userID, limits.WindowDays)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	a.Live.Send(userID, live.Event{Type: "badge"})
+	return nil
 }
 
 // clear removes the picture, the name and the bio of a profile.

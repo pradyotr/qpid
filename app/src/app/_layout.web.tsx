@@ -6,6 +6,7 @@ import { Stack, usePathname, type ErrorBoundaryProps } from 'expo-router';
 import { useFonts } from 'expo-font';
 import { Caveat_400Regular, Caveat_700Bold } from '@expo-google-fonts/caveat';
 import { Nunito_400Regular, Nunito_600SemiBold, Nunito_800ExtraBold } from '@expo-google-fonts/nunito';
+import { CaptainThanks } from '../components/CaptainThanks';
 import { Toasts } from '../components/Notices';
 import { PhotoCutterProvider } from '../components/PhotoCutter';
 import { Body, Hand, PillButton } from '../components/ui';
@@ -97,6 +98,7 @@ function Navigator() {
         </Pane>
       </View>
       {signedIn && <Toasts />}
+      {session.status === 'in' && <CaptainThanks me={session.me} />}
     </View>
   );
 }
