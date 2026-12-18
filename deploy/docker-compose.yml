@@ -38,7 +38,10 @@ services:
       QPID_ENV: lab
       QPID_SMS: log
       QPID_PUSH: log
-      QPID_MAIL: log # email codes are in the log: sudo docker compose logs server | grep EMAIL
+      # Real email codes from hello@myqpid.com. The key is in .env; the privacy policy names Resend.
+      QPID_MAIL: resend
+      QPID_MAIL_FROM: qpid <hello@myqpid.com>
+      QPID_RESEND_KEY: ${QPID_RESEND_KEY:?}
       QPID_SECURE_COOKIES: "on"
       QPID_ADMIN_PASSWORD: ${QPID_ADMIN_PASSWORD:?}
       # Cloudflare's test keys: the bot check lets everyone in.
