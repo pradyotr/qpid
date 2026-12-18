@@ -71,6 +71,7 @@ const sections: Section[] = [
         'Cloudflare also keeps a copy of our backups. They are locked, and Cloudflare can\'t open them.',
         'Cloudflare Turnstile checks that you are a person when you make an account, or after several wrong passwords. Cloudflare then gets your network address and details about your browser. It also uses them to improve its check. See cloudflare.com/turnstile-privacy-policy.',
         'Resend delivers the email with your code, if you verify an email. It gets your address and the email.',
+        `Resend also receives the emails you write to ${CONTACT}.`,
       ],
       'These companies may handle data in other countries. We give data to nobody else, unless a law makes us. Even then we can\'t hand over the content of letters, because we can\'t open them.',
     ],
