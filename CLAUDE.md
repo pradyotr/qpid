@@ -134,7 +134,7 @@ The website ships before the store app. It uses the same Expo code (react-native
 - Android: `.github/workflows/android.yml` → `qpid-apk` (signed with the debug key).
 
 ## Deployment
-- The test server runs on the Ancient app's Google Cloud VM, behind its Caddy: the website at https://qpid.8-231-143-10.sslip.io and the
+- The test server runs on the Ancient app's Google Cloud VM, behind its Caddy: the website at https://myqpid.com (also on qpid.8-231-143-10.sslip.io) and the
   lab app's API under a secret path. Phone sign-in must never be open on the public address. See `deploy/README.md`.
 - Production gets its own server, database and pepper: `deploy/production/README.md`. One command deploys, and backs up first. Not deployed yet.
   `QPID_SMS=off` (no phone sign-in) and `QPID_BOTTLES=on` there.

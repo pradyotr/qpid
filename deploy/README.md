@@ -1,6 +1,6 @@
 # The test server on Google Cloud
 
-It serves two things: the **website** at https://qpid.8-231-143-10.sslip.io, and the API of the **qpid lab** phone app under a secret
+It serves two things: the **website** at https://myqpid.com (and https://qpid.8-231-143-10.sslip.io), and the API of the **qpid lab** phone app under a secret
 path. They share one database. For the real thing see `production/README.md`.
 
 qpid shares the e2-micro VM `ancient-replay-viewer` (us-west1-b, 1 GB of memory) with the Ancient backend.
@@ -10,7 +10,7 @@ qpid shares the e2-micro VM `ancient-replay-viewer` (us-west1-b, 1 GB of memory)
   **If the pepper is lost, no account can be found again.**
 - The Caddy container in `~/ancient` does HTTPS. The qpid block at the end of `~/ancient/Caddyfile` is `qpid.caddy` from here, with the
   real secret. If you replace that Caddyfile from the Ancient repo, add the block again.
-- Address for the phone app: `https://qpid.8-231-143-10.sslip.io/<PATH_SECRET>`. Anyone who has it can sign in as any number
+- Address for the phone app: `https://qpid.8-231-143-10.sslip.io/<PATH_SECRET>` (never on myqpid.com). Anyone who has it can sign in as any number
   (`QPID_AUTH=open`). This repo is public, so never commit it or build it into the public CI artifacts.
 - It is for testing: the bot check lets everyone in, email codes are only in the server log, and the legal pages say "Draft".
 
