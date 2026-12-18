@@ -233,7 +233,6 @@ func (a *Admin) changePerson(w http.ResponseWriter, r *http.Request) {
 }
 
 // SetBadge gives or takes a badge. Only profiles get badges: they are shown next to a profile.
-// The crown makes the wishes that are out now last forever, and taking it gives them their usual end again.
 // The captain's hat comes with a thank-you in the notifications, so that the badge doesn't appear out of nowhere.
 func (a *Admin) SetBadge(ctx context.Context, userID, badge string, on bool) error {
 	err := pgx.BeginFunc(ctx, a.DB, func(tx pgx.Tx) error {
@@ -246,21 +245,9 @@ func (a *Admin) SetBadge(ctx context.Context, userID, badge string, on bool) err
 			if badge == account.Captain {
 				_, err = tx.Exec(ctx, "INSERT INTO outbox (user_id, kind) VALUES ($1, 'captain')", userID)
 			}
-		} else {
-			_, err := tx.Exec(ctx, "DELETE FROM badges WHERE user_id = $1 AND badge = $2", userID, badge)
-			if err != nil {
-				return err
-			}
-		}
-		if badge != account.Crown {
-			return nil
-		}
-		_, limits, err := account.LimitsOf(ctx, tx, userID)
-		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `UPDATE intents SET expires_at = refreshed_at + make_interval(days => $2)
-			WHERE owner_id = $1 AND status = 'active' AND expires_at > now()`, userID, limits.WindowDays)
+		_, err := tx.Exec(ctx, "DELETE FROM badges WHERE user_id = $1 AND badge = $2", userID, badge)
 		return err
 	})
 	if err != nil {

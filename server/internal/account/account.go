@@ -24,17 +24,16 @@ const (
 
 // Limits are what a level may do with wishes.
 type Limits struct {
-	WishCap    int // wishes active at once
-	WindowDays int // how long a wish lasts
+	WishCap int // wishes active at once
 }
 
 // Limits returns the limits of a level.
 func (l Level) Limits() Limits {
 	switch l {
 	case Verified:
-		return Limits{WishCap: 3, WindowDays: 30}
+		return Limits{WishCap: 3}
 	case Profile:
-		return Limits{WishCap: 1, WindowDays: 7}
+		return Limits{WishCap: 1}
 	default:
 		return Limits{}
 	}
@@ -42,11 +41,12 @@ func (l Level) Limits() Limits {
 
 // Badges, shown next to a profile. Only /admin gives them.
 const (
-	Crown   = "crown"   // given by hand: see LimitsOf, notebook.Service and the bottle photos
+	Crown   = "crown"   // given by hand: see notebook.Service and the bottle photos
 	Captain = "captain" // left a tip: only the badge
 )
 
-// Forever is the wish window of a crown, in days: about 100 years.
+// Forever is how long a wish lasts, in days: about 100 years. A wish stays until its writer takes it back,
+// and expires_at keeps a date so that older apps and the lazy expiry in the queries still work.
 const Forever = 36500
 
 // Badges returns a user's badges, crown first. Never nil.
@@ -69,23 +69,10 @@ func Crowned(ctx context.Context, db DB, userID string) (bool, error) {
 	return yes, err
 }
 
-// LimitsOf returns a user's level and wish limits. A crown makes wishes last forever.
+// LimitsOf returns a user's level and wish limits.
 func LimitsOf(ctx context.Context, db DB, userID string) (Level, Limits, error) {
 	level, err := LevelOf(ctx, db, userID)
-	if err != nil {
-		return level, Limits{}, err
-	}
-	limits := level.Limits()
-	if limits.WishCap > 0 {
-		crowned, err := Crowned(ctx, db, userID)
-		if err != nil {
-			return level, Limits{}, err
-		}
-		if crowned {
-			limits.WindowDays = Forever
-		}
-	}
-	return level, limits, nil
+	return level, level.Limits(), err
 }
 
 // badgesSQL is a column with the badges of p.user_id, crown first.

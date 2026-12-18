@@ -68,7 +68,8 @@ function Invitation({ username, guest }: { username: string; guest: boolean }) {
       <Body style={centre}>they won't see it. but if they ever write to you too, qpid tells you both: you're thinking of each other.</Body>
       <PillButton label="make a profile to write" onPress={() => go('/join')} />
       <Centred label="i already have one" onPress={() => go('/login')} />
-      <Centred label={guest ? 'back to the shore' : 'what is qpid?'} onPress={home} />
+      <Centred label="how qpid works" onPress={() => router.push('/how')} />
+      {guest && <Centred label="back to the shore" onPress={home} />}
     </>
   );
 }

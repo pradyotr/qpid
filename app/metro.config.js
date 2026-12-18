@@ -15,7 +15,7 @@ if (process.env.EXPO_PUBLIC_VARIANT === 'store') {
 // expo-router would bundle all of them everywhere. QPID_WEB is set in web/Dockerfile.
 config.resolver.blockList = [
   config.resolver.blockList,
-  process.env.QPID_WEB ? /[\\/]src[\\/]app[\\/]welcome[\\/]code\.tsx$/ : /[\\/]src[\\/]app[\\/](.*\.web|join|login|terms|privacy|\[handle\])\.tsx$/,
+  process.env.QPID_WEB ? /[\\/]src[\\/]app[\\/]welcome[\\/]code\.tsx$/ : /[\\/]src[\\/]app[\\/](.*\.web|join|login|terms|privacy|how|\[handle\])\.tsx$/,
 ].flat();
 
 module.exports = config;

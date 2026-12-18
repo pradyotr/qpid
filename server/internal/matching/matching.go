@@ -4,8 +4,8 @@
 // that person's phone numbers, or of their account if it is for a profile. Two users match when ALL of these hold:
 //   - A has an active wish that targets one of B's hashes (see account.Hashes),
 //   - B has an active wish that targets one of A's hashes,
-//   - both wishes are active at the same moment (each one lasts the owner's
-//     window, which their account level sets),
+//   - both wishes are active at the same moment (a wish lasts until its owner
+//     takes it back: see account.Forever),
 //   - neither user has blocked the other.
 //
 // Only a user action can start a match check (making or refreshing a wish).
@@ -117,7 +117,7 @@ func only(list []hashed) [][]byte {
 }
 
 // MakeWish creates a wish for personRef, or refreshes it if one is active.
-// Refreshing restarts the window and replaces the target.
+// Refreshing replaces the target.
 // It then checks for a mutual wish and records a match if there is one.
 func (s *Service) MakeWish(ctx context.Context, userID, personRef string, target Target) (Result, error) {
 	if !uuidRe.MatchString(personRef) {
@@ -219,7 +219,7 @@ func (s *Service) MakeWish(ctx context.Context, userID, personRef string, target
 	case err == nil:
 		if _, err := tx.Exec(ctx, `
 			UPDATE intents SET refreshed_at = now(), expires_at = now() + make_interval(days => $2)
-			WHERE id = $1`, intentID, limits.WindowDays); err != nil {
+			WHERE id = $1`, intentID, account.Forever); err != nil {
 			return Result{}, err
 		}
 		if _, err := tx.Exec(ctx, "DELETE FROM intent_targets WHERE intent_id = $1", intentID); err != nil {
@@ -338,7 +338,7 @@ func (s *Service) newIntent(ctx context.Context, tx pgx.Tx, userID, personRef st
 	err := tx.QueryRow(ctx, `
 		INSERT INTO intents (owner_id, person_ref, expires_at)
 		VALUES ($1, $2, now() + make_interval(days => $3))
-		RETURNING id::text`, userID, personRef, limits.WindowDays,
+		RETURNING id::text`, userID, personRef, account.Forever,
 	).Scan(&id)
 	return id, err
 }

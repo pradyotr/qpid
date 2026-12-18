@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { router, usePathname } from 'expo-router';
 import * as db from '../lib/db.web';
 import { onNews } from '../lib/live';
 import { useMe } from '../lib/session.web';
 import { useSideBar } from '../lib/sidebar.web';
 import { EnvelopeArt } from '../components/EnvelopeArt';
+import { ShareNudge } from '../components/ShareNudge';
 import { Body, Hand, PillButton } from '../components/ui';
 import Letters from '../screens/Home';
 import { colors } from '../theme';
@@ -48,6 +49,7 @@ function Desk() {
           : "write them a letter. they won't see it. but if they're thinking of you too, qpid lets you both know."}
       </Body>
       {!some && <PillButton label="✎  write to someone" onPress={() => router.push('/pick')} style={{ paddingHorizontal: 34, marginTop: 8 }} />}
+      {some && <View style={{ marginTop: 18 }}><ShareNudge /></View>}
     </ScrollView>
   );
 }

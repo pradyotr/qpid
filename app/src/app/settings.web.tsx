@@ -3,7 +3,6 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { Alert } from '../lib/alert';
 import { api, ApiError, type Me } from '../lib/api';
-import { FOREVER_DAYS } from '../lib/limits';
 import { useMe, useSession } from '../lib/session.web';
 import { onSyncState, push, type SyncState } from '../lib/vault.web';
 import { Badges } from '../components/Badge';
@@ -182,7 +181,7 @@ function Wishes({ me }: { me: Me }) {
       <Card style={{ gap: 8 }}>
         <Text style={styles.label}>your wishes</Text>
         <Body>
-          you can have {me.wish_cap} wishes out at a time, {me.match_window_days >= FOREVER_DAYS ? 'and your crown keeps them alive with no end' : `for ${me.match_window_days} days each`}. your email is verified ✓
+          you can have {me.wish_cap} wishes out at a time. each one stays until you take it back. your email is verified ✓
         </Body>
       </Card>
     );
@@ -191,8 +190,7 @@ function Wishes({ me }: { me: Me }) {
     <Card style={{ gap: 14 }}>
       <Text style={styles.label}>your wishes</Text>
       <Body>
-        you can have 1 wish out at a time, {me.match_window_days >= FOREVER_DAYS ? 'with no end, thanks to your crown' : `for ${me.match_window_days} days`}. verify your
-        email, and you can have 3{me.match_window_days >= FOREVER_DAYS ? '' : ', for 30 days each'}.
+        you can have 1 wish out at a time, and it stays until you take it back. verify your email, and you can have 3.
       </Body>
       {sent ? (
         <>

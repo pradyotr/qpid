@@ -161,7 +161,7 @@ func TestGuestBecomesProfile(t *testing.T) {
 		t.Fatal("the guest lost their account")
 	}
 	m := c.do(200, "GET", "/v1/me", nil)
-	if m["level"] != "profile" || m["wish_cap"] != 1.0 || m["match_window_days"] != 7.0 || m["profile"].(obj)["username"] != "priya" {
+	if m["level"] != "profile" || m["wish_cap"] != 1.0 || m["match_window_days"] != 36500.0 || m["profile"].(obj)["username"] != "priya" {
 		t.Fatalf("profile: %v", m)
 	}
 	c.code(409, "has_profile", "POST", "/v1/auth/signup", signUp("other", 1))
@@ -264,13 +264,10 @@ func TestVerifyEmail(t *testing.T) {
 	}
 	a.code(401, "invalid_code", "POST", "/v1/me/email/verify", obj{"code": "x"})
 	m := a.do(200, "POST", "/v1/me/email/verify", obj{"code": " " + c.inbox.code})
-	if m["level"] != "verified" || m["wish_cap"] != 3.0 || m["match_window_days"] != 30.0 {
+	if m["level"] != "verified" || m["wish_cap"] != 3.0 {
 		t.Fatalf("me: %v", m)
 	}
-	w := a.do(200, "GET", "/v1/wishes", nil)["wishes"].([]any)[0].(obj)
-	if ends, _ := time.Parse(time.RFC3339, w["expires_at"].(string)); time.Until(ends) < 29*24*time.Hour {
-		t.Fatalf("the wish that was out must last longer too: %v", ends)
-	}
+	a.do(200, "POST", "/v1/wishes", wish(ref2, "+919800000002")) // a second wish fits now
 	var plain int
 	c.db.QueryRow(t.Context(), "SELECT count(*) FROM emails WHERE encode(email_hash, 'escape') ILIKE '%gmail%'").Scan(&plain) //nolint:errcheck
 	if plain != 0 {
@@ -301,8 +298,8 @@ func TestLevelsLimitWishes(t *testing.T) {
 	c.do(200, "POST", "/v1/auth/signup", signUp("priya", 1))
 	w := c.do(200, "POST", "/v1/wishes", wish(ref1, "+919800000001"))["wish"].(obj)
 	ends, _ := time.Parse(time.RFC3339, w["expires_at"].(string))
-	if d := time.Until(ends).Hours() / 24; d < 6.9 || d > 7.1 {
-		t.Fatalf("the wish lasts %.1f days, want 7", d)
+	if d := time.Until(ends).Hours() / 24; d < 36000 {
+		t.Fatalf("the wish lasts %.1f days: it must stay until it is taken back", d)
 	}
 	c.code(409, "wish_cap_reached", "POST", "/v1/wishes", wish(ref2, "+919800000002"))
 	c.do(200, "POST", "/v1/wishes", wish(ref1, "+919800000001")) // a refresh is free
@@ -312,7 +309,7 @@ func TestLevelsLimitWishes(t *testing.T) {
 	tok := a.do(200, "POST", "/v1/auth/open", obj{"phone": "+919800000009", "platform": "ios"})["token"]
 	a.header = map[string]string{"Authorization": "Bearer " + tok.(string)}
 	m := a.do(200, "PATCH", "/v1/me", obj{"match_window_days": 90})
-	if m["level"] != "verified" || m["wish_cap"] != 3.0 || m["match_window_days"] != 30.0 {
+	if m["level"] != "verified" || m["wish_cap"] != 3.0 || m["match_window_days"] != 36500.0 {
 		t.Fatalf("verified: %v", m)
 	}
 }

@@ -12,8 +12,8 @@ throw a "message in a bottle" to a random user. There is no live chat.
   you add a number (from contacts or typed). If that number already belongs to someone saved, the letters move to them.
 - **Wish cap:** set by the account level, see "Website first". A wish = an intent on the server. Refreshing an
   active wish doesn't count against the cap.
-- **Match window:** set by the account level. Users can't choose it. Writing another
-  note with "send a wish" on refreshes the window. A match needs both wishes active at the same time.
+- **Wishes stay** until their writer takes them back (decided 2026-12-18), for every level. `expires_at` is still set,
+  to `account.Forever` days, so older apps and the lazy expiry keep working. A match needs both wishes active at the same time.
 - **Diary-only mode:** a note can be saved without sending a wish.
 - **Diary letters live on the device only**, in encrypted SQLCipher, until their writer shares one. **v1.1:** optional
   end-to-end encrypted backup (passphrase → Argon2 key). The server stores only ciphertext.
@@ -27,8 +27,8 @@ throw a "message in a bottle" to a random user. There is no live chat.
 
 ## Website first (decided 2026-12-17, being built)
 The website ships before the store app. It uses the same Expo code (react-native-web) and the same server.
-- **Levels** (`server/internal/account`): guest = bottles only. Profile (username + password) = 1 wish, 7 days.
-  Verified (email on the website, phone in the app) = 3 wishes, 30 days. Email is never required.
+- **Levels** (`server/internal/account`): guest = bottles only. Profile (username + password) = 1 wish.
+  Verified (email on the website, phone in the app) = 3 wishes. Email is never required.
 - A guest is an anonymous account. Making a profile upgrades the same account, so its bottles stay.
 - **One account per browser:** all tabs (and all incognito windows together) share one cookie and storage. `POST /v1/auth/guest` returns the
   account that is already there, and `session.web.tsx` restarts the other tabs when the account changes. Never leave an account online that no tab can open.
@@ -46,6 +46,8 @@ The website ships before the store app. It uses the same Expo code (react-native
   its wish hash: with names in the database, a leak would show who wished for whom.
 - **Profile links:** `/@username` (`app/src/app/[handle].tsx`, `lib/invite.ts`). Signed out, the page shows only what the address says and never
   asks the server: otherwise a blocked person could see that they are blocked, and anyone could collect profiles. Never show visits or counts.
+  Sharing (`components/ShareLink.tsx`, `ShareNudge.web.tsx`): copy, and the share sheet with a message, and a nudge after a wish and on the desk. Its words
+  ask for a bio or story, never a message to the person wished for. `app/src/app/how.tsx` explains qpid: keep it true like the legal pages.
 - **Link previews:** the tags are in `app/public/index.html`, and Caddy's `templates` fills them in. `/@...` gets its own words, the same for every name.
 - **Live** (`server/internal/live`, `app/src/lib/live.web.ts`): one SSE connection per tab and an in-memory hub. An event says
   only "look again", then the tab fetches. Bottles go first to people who are here, then to those seen in the last day, then to
@@ -60,12 +62,12 @@ The website ships before the store app. It uses the same Expo code (react-native
   sign-in after 3 wrong passwords for a username or 10 from an address. Production needs real keys. If Cloudflare is down, people get in.
 - **Bans:** `/admin` bans an account, and for a day no new guest can come from the networks it used (`banned_nets`). Profiles still can.
   Addresses are kept only as keyed hashes, for 30 days.
-- **Email** (`auth/email.go`, `mailer`): a 6-digit code raises a profile to 3 wishes and 30 days. Only a keyed hash of the address is
+- **Email** (`auth/email.go`, `mailer`): a 6-digit code raises a profile to 3 wishes. Only a keyed hash of the address is
   stored, so qpid can't write to people later. In the lab the code is in the server log (`DEV EMAIL`). It can't reset a password.
 - **Pictures from Safari:** it can't make WebP, so `webp.web.ts` does it. Always use `canvasToWebp`, never `toDataURL`, for stickers.
 - **Badges** (`badges` table, `components/Badge.tsx` / `Badge.web.tsx`): only `/admin` gives them, and only to profiles.
   **Crown** (given by hand): any number of open bottles (busy crowns come after free readers), no daily throw cap, photos
-  in bottles, and wishes that last `account.Forever` days (shown as "no end"). The server marks each entry `photos` when its
+  in bottles. The server marks each entry `photos` when its
   writer wears the crown, and `notebooks.ts` keeps photos only then. **Captain's hat**: thanks for a tip, no perks.
   Giving it adds a `captain` notification, and `CaptainThanks` says thank you once. The UPI note carries the username.
   Badges never appear in bottles.

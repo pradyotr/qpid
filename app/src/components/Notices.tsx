@@ -8,7 +8,6 @@ import * as db from '../lib/db';
 import { onNews } from '../lib/live';
 import { bottleNames, isUnread } from '../lib/notebooks';
 import { isLive } from '../lib/types';
-import { daysLeft } from '../lib/wishes';
 import { colors, fonts, radius, shadow } from '../theme';
 import { Body, Hand } from './ui';
 
@@ -29,18 +28,6 @@ async function describe(x: Pick<ServerNotification, 'kind' | 'ref' | 'created_at
   return { text: `the ${bottleNames(n).them} wrote back`, href };
 }
 
-/** Wishes that end soon. Only this browser knows who they are for. */
-async function endingWishes(): Promise<Row[]> {
-  const soon = (await db.allWishes()).filter((w) => isLive(w) && daysLeft(w) <= 2);
-  return Promise.all(
-    soon.map(async (w, i) => ({
-      id: -1 - i, kind: 'match' as const, ref: null, created_at: '', read: true,
-      text: `your wish for ${(await db.getPerson(w.personRef))?.name ?? 'someone'} ends ${daysLeft(w) <= 1 ? 'within a day' : 'in 2 days'}. a new letter keeps it alive`,
-      href: `/person/${w.personRef}`,
-    })),
-  );
-}
-
 function ago(iso: string): string {
   const min = Math.floor((Date.now() - Date.parse(iso)) / 60_000);
   if (min < 1) return 'just now';
@@ -58,7 +45,7 @@ export function Bell() {
 
   const load = useCallback(async () => {
     const { notifications } = await api.listNotifications();
-    setRows([...(await endingWishes()), ...(await Promise.all((notifications ?? []).map(async (x) => ({ ...x, ...(await describe(x)) }))))]);
+    setRows(await Promise.all((notifications ?? []).map(async (x) => ({ ...x, ...(await describe(x)) }))));
   }, []);
 
   useEffect(() => {

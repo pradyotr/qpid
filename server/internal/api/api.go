@@ -163,7 +163,7 @@ type me struct {
 	UserID          string          `json:"user_id"`
 	Level           account.Level   `json:"level"`
 	Profile         *account.Public `json:"profile"` // null without one
-	MatchWindowDays int             `json:"match_window_days"`
+	MatchWindowDays int             `json:"match_window_days"` // always account.Forever: older apps still read it
 	WishCap         int             `json:"wish_cap"`
 	ActiveWishes    int             `json:"active_wishes"`
 	Badges          []string        `json:"badges"` // crown, captain
@@ -174,7 +174,7 @@ func (s *Server) loadMe(ctx context.Context, userID string) (me, error) {
 	if err != nil {
 		return me{}, err
 	}
-	out := me{UserID: userID, Level: level, WishCap: limits.WishCap, MatchWindowDays: limits.WindowDays}
+	out := me{UserID: userID, Level: level, WishCap: limits.WishCap, MatchWindowDays: account.Forever}
 	if out.Badges, err = account.Badges(ctx, s.DB, userID); err != nil {
 		return me{}, err
 	}

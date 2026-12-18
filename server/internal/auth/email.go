@@ -121,11 +121,7 @@ func (s *Service) VerifyEmail(ctx context.Context, userID, code string) error {
 			userID, h, s.Keys.Current()); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "DELETE FROM email_codes WHERE user_id = $1", userID); err != nil {
-			return err
-		}
-		_, err = tx.Exec(ctx, `UPDATE intents SET expires_at = greatest(expires_at, refreshed_at + make_interval(days => $2))
-			WHERE owner_id = $1 AND status = 'active' AND expires_at > now()`, userID, account.Verified.Limits().WindowDays)
+		_, err = tx.Exec(ctx, "DELETE FROM email_codes WHERE user_id = $1", userID)
 		return err
 	})
 	var pg *pgconn.PgError

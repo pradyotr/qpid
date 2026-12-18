@@ -14,6 +14,7 @@ import { useLetter } from '../../notes/useLetter';
 import { DEFAULT_STYLE, styleFor } from '../../notes/styles';
 import { ModeToggle, Notebook, type EditMode } from '../../components/Notebook';
 import { HeartIcon } from '../../components/Heart';
+import { ShareNudge, useCanShare } from '../../components/ShareNudge';
 import { Body, Hand, PillButton } from '../../components/ui';
 import { colors, fonts } from '../../theme';
 
@@ -34,6 +35,8 @@ export default function Write() {
   const [sendWishToo, setSendWishToo] = useState(true);
   const [phase, setPhase] = useState<'writing' | 'sealing' | 'done'>('writing');
   const [doneText, setDoneText] = useState('');
+  const [nudge, setNudge] = useState(false); // after a wish, ask for the profile link to be shared
+  const canShare = useCanShare();
 
   useEffect(() => {
     (async () => {
@@ -77,16 +80,17 @@ export default function Write() {
     }
     if (outcome.kind === 'wished') {
       await db.markNoteWished(note.id);
-      finish(isLive(wish) ? 'sealed. fate gets a little more time ✨' : "sealed & left in fate's hands ✨");
+      finish(isLive(wish) ? "sealed. your wish is still in fate's hands ✨" : "sealed & left in fate's hands ✨", canShare);
       return;
     }
     finish(outcome.message);
   };
 
-  const finish = (text: string) => {
+  const finish = (text: string, share = false) => {
     setDoneText(text);
     setPhase('done');
-    setTimeout(goBack, 1900);
+    if (share) setNudge(true);
+    else setTimeout(goBack, 1900);
   };
 
   if (!person || !letter.pages.length) return <View style={{ flex: 1, backgroundColor: colors.cream }} />;
@@ -100,7 +104,7 @@ export default function Write() {
       : capFull
         ? `${allWishesOut()}. this one goes to your diary.`
         : isLive(wish)
-          ? 'your wish is alive. this gives fate a little longer.'
+          ? 'your wish is alive. it stays until you take it back.'
           : "if they're thinking of you too, you'll both find out.";
 
   return (
@@ -128,16 +132,22 @@ export default function Write() {
         {phase === 'done' ? (
           <View style={styles.bottom}>
             <Hand size={26} style={{ textAlign: 'center' }}>{doneText}</Hand>
+            {nudge && (
+              <>
+                <ShareNudge compact />
+                <PillButton kind="soft" label="done" onPress={goBack} />
+              </>
+            )}
           </View>
         ) : (
           <View style={styles.bottom}>
-            {/* The switch is here only when it can be used. */}
-            {!canWish ? (
+            {/* The switch is here only when it changes something. A wish that is out stays, and the letter refreshes its numbers. */}
+            {!canWish || isLive(wish) ? (
               <Body soft style={{ textAlign: 'center', fontSize: 13.5 }}>{wishHint}</Body>
             ) : (
             <View style={styles.wishRow}>
               <View style={{ flex: 1 }}>
-                <Text style={styles.wishTitle}>{isLive(wish) ? 'keep my wish alive ✨' : 'leave a wish to fate ✨'}</Text>
+                <Text style={styles.wishTitle}>leave a wish to fate ✨</Text>
                 <Body soft style={{ fontSize: 12.5, lineHeight: 17 }}>{wishHint}</Body>
               </View>
               <Switch

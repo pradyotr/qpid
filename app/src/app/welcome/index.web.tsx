@@ -6,6 +6,7 @@ import { useSession } from '../../lib/session.web';
 import { Agree } from '../../components/Legal';
 import { BotCheckError, useBotCheck } from '../../components/BotCheck';
 import { Bob, BottleArt, Bubbles, Sea, sea, Sway } from '../../components/Sea';
+import { Link } from '../../components/Form';
 import { Body, Hand, PillButton } from '../../components/ui';
 import { colors, radius } from '../../theme';
 
@@ -60,6 +61,9 @@ export default function Welcome() {
           <View style={styles.buttons}>
             <PillButton label="make a profile" onPress={() => router.push('/join')} style={{ paddingHorizontal: 32 }} />
             <PillButton kind="soft" label="sign in" onPress={() => router.push('/login')} style={{ paddingHorizontal: 32 }} />
+          </View>
+          <View>
+            <Link label="how it works" color="#17434D" onPress={() => router.push('/how')} />
           </View>
 
           <Sway style={[styles.part, { marginTop: wide ? 34 : 26 }]}>

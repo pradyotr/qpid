@@ -9,8 +9,6 @@ import * as db from '../../lib/db';
 import type { Note, Person, Wish } from '../../lib/types';
 import { isLive, reachable } from '../../lib/types';
 import { onNews } from '../../lib/live';
-import { FOREVER_DAYS } from '../../lib/limits';
-import { daysLeft, lifeLeft } from '../../lib/wishes';
 import { matchNotebookId } from '../../lib/notebooks';
 import { confirmDelete } from '../../notes/deleteLetter';
 import { styleFor } from '../../notes/styles';
@@ -142,14 +140,9 @@ export default function PersonScreen() {
                     <View style={{ flex: 1 }}>
                       <Hand size={24}>your wish is in fate's hands</Hand>
                       <Body soft>
-                        {daysLeft(wish!) > FOREVER_DAYS
-                          ? 'your crown keeps it alive for as long as it takes.'
-                          : `${daysLeft(wish!)} ${daysLeft(wish!) === 1 ? 'day' : 'days'} left. each new letter gives fate a little longer.`}
+                        it stays until you take it back. if they wish for you too, you'll both find out.
                       </Body>
                     </View>
-                  </View>
-                  <View style={styles.track}>
-                    <View style={[styles.fill, { width: `${Math.max(4, lifeLeft(wish!) * 100)}%` }]} />
                   </View>
                   <Pressable onPress={withdraw}><Body soft style={{ fontSize: 13 }}>take back my wish</Body></Pressable>
                 </>
@@ -213,8 +206,6 @@ const styles = StyleSheet.create({
   date: { fontFamily: fonts.ui, fontSize: 12, color: colors.inkSoft, marginBottom: 6, marginLeft: 4 },
   peek: { height: 190, overflow: 'hidden', borderRadius: radius.m, ...shadow },
   fab: { position: 'absolute', bottom: 34, left: 0, right: 0, alignItems: 'center' },
-  track: { height: 6, borderRadius: 3, backgroundColor: colors.blush, overflow: 'hidden' },
-  fill: { height: 6, borderRadius: 3, backgroundColor: colors.wax },
   readTag: { position: 'absolute', right: 12, bottom: 10, backgroundColor: colors.paper, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
   readText: { fontFamily: fonts.uiBold, fontSize: 12, color: colors.wax },
 });

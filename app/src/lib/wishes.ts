@@ -66,13 +66,3 @@ export async function activeWishCount(): Promise<number> {
   return (await db.allWishes()).filter(isLive).length;
 }
 
-export function daysLeft(w: Wish): number {
-  return Math.max(0, Math.ceil((new Date(w.expiresAt).getTime() - Date.now()) / 86_400_000));
-}
-
-/** Fraction of the wish window left, from 0 to 1. */
-export function lifeLeft(w: Wish): number {
-  const start = new Date(w.refreshedAt).getTime();
-  const end = new Date(w.expiresAt).getTime();
-  return Math.min(1, Math.max(0, (end - Date.now()) / Math.max(1, end - start)));
-}
